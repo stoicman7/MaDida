@@ -1,70 +1,50 @@
-# MaDida — application Android d'appel vocal hors ligne
+# MaDida
 
-MaDida est une application Android native destinée à une personne qui parle kabyle (variante de Béjaïa) et ne lit pas. Elle sert uniquement à choisir un contact familial par la voix, demander une confirmation, puis lancer l'appel téléphonique.
+Application Android hors ligne pour appeler les contacts enregistrés à partir de leur nom prononcé.
 
-## Principe de reconnaissance : pas de transcription, pas d'Internet
+## Utilisation
 
-MaDida ne cherche pas à comprendre une conversation complète ni à convertir le kabyle en texte. Pendant la configuration, la même personne enregistre plusieurs fois le nom de chaque contact. Au moment d'appeler, l'application compare le nouvel enregistrement avec ces exemples locaux à l'aide de caractéristiques acoustiques MFCC et d'un alignement temporel DTW (Dynamic Time Warping).
+1. Touchez le grand microphone.
+2. Prononcez le nom du contact.
+3. Vérifiez le nom affiché.
+4. Touchez **OUI** pour appeler ou **NON** pour recommencer.
 
-Cette approche est indépendante de la langue et de son orthographe : elle compare la façon dont la personne prononce le nom. Elle est adaptée à un petit vocabulaire fermé de noms de contacts, mais elle n'est pas un moteur général de reconnaissance vocale et ne doit pas être présentée comme infaillible.
+Aucun appel n'est lancé par la reconnaissance seule. La confirmation se fait à l'écran. L'application ne diffuse plus de consigne vocale ni de confirmation audio.
 
-MaDida classe les contacts par distance acoustique et dispose maintenant d'un garde-fou contre les sons inconnus. Pour chaque contact, elle compare les distances entre ses propres exemples afin d'estimer la variabilité naturelle de sa prononciation. Si le nouveau son est trop éloigné du profil du meilleur candidat, aucun contact n'est proposé. Cette limite est adaptative et doit encore être vérifiée avec la voix réelle. Le contact retenu est toujours annoncé et l'appel reste bloqué jusqu'à une confirmation explicite.
+## Configuration des contacts
 
-## Fonctionnalités
+Dans Réglages, ajoutez le nom et le numéro de chaque contact. Pour chaque personne, enregistrez au moins trois prononciations avec le microphone. Cinq à huit exemples variés sont recommandés.
 
-- Interface Android native en français, avec un grand bouton microphone.
-- Nom d'application et identité Android : **MaDida**.
-- Nombre de contacts non limité artificiellement par le code.
-- Suppression d'un contact avec confirmation et suppression de ses enregistrements vocaux associés.
-- Suppression indépendante de chaque prononciation, des audios d'annonce, des réponses OUI/NON et des messages d'instruction.
-- Enregistrement d'autant d'exemples de prononciation que nécessaire pour chaque contact.
-- Comparaison locale de tous les exemples disponibles ; aucun extrait audio n'est envoyé sur Internet.
-- Réponses vocales personnalisées OUI et NON, elles aussi apprises avec plusieurs enregistrements.
-- Boutons OUI et NON visibles comme solution de secours.
-- Enregistrement de messages parlés en kabyle par la famille.
-- Enregistrement audio WAV mono 16 kHz pour garder un format cohérent avec le moteur acoustique.
-- Appel lancé uniquement après confirmation. Si l'autorisation d'appel direct est refusée, Android ouvre le composeur téléphonique.
-- Aucune permission Internet dans le manifeste Android.
+Les prononciations sont enregistrées localement en WAV mono 16 kHz. Les extraits peuvent être écoutés ou supprimés individuellement. Un bouton permet de tester la reconnaissance sans passer d'appel.
 
-## Limites à connaître
+## Reconnaissance vocale
 
-1. **La reconnaissance n'est pas encore validée sur la voix de la grand-mère.** MFCC + DTW combine le classement des contacts et un garde-fou adaptatif construit à partir des exemples enregistrés. Un son trop éloigné des prononciations connues doit être rejeté ; les seuils restent à valider avec des essais positifs et des sons volontairement incorrects.
-2. Enregistrer au moins **trois exemples valides pour chaque contact** est nécessaire pour activer le garde-fou et comparer toute la liste. En pratique, enregistrer 5 à 8 fois avec de petites variations naturelles est préférable.
-3. Enregistrer au moins **deux exemples OUI et deux exemples NON** pour activer la confirmation entièrement vocale. Les boutons restent disponibles.
-4. La limite de rejet des sons inconnus est calculée séparément pour chaque contact à partir des distances entre ses propres exemples (médiane et dispersion robuste). Ce calcul est une heuristique à tester, pas une garantie mathématique.
-5. Les contacts, échantillons et messages audio restent dans le stockage privé de l'application. Chaque audio peut être supprimé indépendamment ; supprimer un contact efface aussi ses audios associés. La désinstallation efface toutes les données.
-6. Ce prototype ne doit pas être l'unique moyen de joindre les services d'urgence.
+MaDida utilise des caractéristiques acoustiques MFCC et un alignement temporel DTW. Elle compare la voix à un petit ensemble fermé de prononciations enregistrées. Elle ne transcrit pas les paroles et ne dépend pas de l'orthographe ni d'une connexion Internet.
 
-## Architecture
+Le rejet d'un son inconnu repose désormais sur la variabilité des exemples enregistrés pour chaque contact. C'est une heuristique, pas une garantie. La précision doit être vérifiée avec la voix réelle, des noms proches, différents niveaux de bruit et des essais de noms inconnus. Ne considérez pas cette version comme l'unique moyen de joindre les services d'urgence.
 
-- `MainActivity.kt` : interface, gestion des états et flux d'appel.
-- `LocalData.kt` : stockage local, enregistrement WAV et lecture des messages.
-- `LocalVoiceMatcher.kt` : lecture WAV, extraction MFCC + deltas, DTW, calibration par contact et rejet des sons inconnus.
-- `AndroidManifest.xml` : permissions microphone et téléphone uniquement ; aucune permission Internet.
+## Confidentialité et appels
 
-Aucun serveur, compte Google, clé API, backend Python ou service de reconnaissance cloud n'est nécessaire.
+- Les enregistrements et les contacts restent dans le stockage privé de l'application.
+- Aucun audio n'est envoyé sur Internet.
+- Aucune permission Internet n'est déclarée.
+- L'appel n'est lancé qu'après confirmation visuelle **OUI**.
+- Si l'autorisation d'appel direct est refusée, Android ouvre le composeur téléphonique.
 
-## Construire l'APK avec GitHub Actions
+## Construire l'APK
 
-1. Crée un dépôt GitHub pour MaDida.
-2. Téléverse le contenu de ce dossier à la racine du dépôt.
-3. Ouvre l'onglet **Actions** et lance **Build MaDida APK**, ou pousse le code sur `main`.
-4. Dans l'exécution réussie, télécharge l'artefact `madida-debug-apk`.
-5. Extrais `app-debug.apk` et installe-le sur le téléphone Android.
+Le dépôt construit l'application avec GitHub Actions. Ouvrez **Actions**, sélectionnez le dernier workflow **Android CI**, puis téléchargez l'artefact **MaDida-APK**. Le fichier à l'intérieur s'appelle **MaDida.apk**.
 
-Le workflow utilise Java 17, Android SDK 35 et Gradle 8.10.2. Android Studio n'est pas nécessaire sur ton ordinateur.
+Pour construire localement avec Gradle :
 
-## Première configuration
+```bash
+gradle --no-daemon clean :app:copyDebugApk
+```
 
-1. Ouvre **MaDida**, puis **Réglages famille**.
-2. Ajoute les membres de la famille avec leur nom et leur numéro.
-3. Enregistre au moins trois prononciations valides pour chacun des contacts ; cinq à huit sont préférables pour stabiliser le garde-fou.
-4. Enregistre le nom à annoncer pendant la confirmation avec la voix d'un membre de la famille (facultatif mais recommandé).
-5. Enregistre au moins deux exemples de sa réponse OUI et deux de sa réponse NON.
-6. Enregistre les quatre messages vocaux en kabyle de Béjaïa : demander qui appeler, demander confirmation, demander de répéter et annoncer qu'un nom n'a pas été trouvé.
-7. Utilise le bouton **Tester la reconnaissance (sans appeler)** pour vérifier les noms connus et essayer volontairement des sons qui ne correspondent à aucun contact. Ces sons doivent être rejetés. Vérifie toujours le nom annoncé avant de confirmer.
-8. Teste les appels avec un proche avant de confier le téléphone à la grand-mère.
+Le fichier final est créé ici :
 
-## Appel et sécurité
+```text
+app/build/outputs/apk/debug/MaDida.apk
+```
 
-La reconnaissance seule ne lance jamais d'appel. Le contact reconnu est annoncé, puis l'utilisatrice doit confirmer oralement (si les exemples OUI/NON sont enregistrés) ou toucher le bouton OUI. Le bouton NON annule la sélection.
+Le projet utilise Java 17, Android SDK 35 et Gradle 8.10.2.
