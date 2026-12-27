@@ -5,6 +5,7 @@ import android.media.AudioRecord
 import android.media.MediaPlayer
 import android.media.MediaRecorder
 import com.google.gson.Gson
+import com.google.gson.JsonParser
 import com.google.gson.reflect.TypeToken
 import java.io.File
 import java.io.FileOutputStream
@@ -19,18 +20,6 @@ internal data class FamilyContact(
     val aliases: List<String> = emptyList(),
     val samplePaths: List<String> = emptyList(),
     val announcementPath: String? = null
-)
-
-internal data class VoicePrompts(
-    val askWho: String? = null,
-    val confirm: String? = null,
-    val repeat: String? = null,
-    val notFound: String? = null
-)
-
-internal data class VoiceResponses(
-    val yesPaths: List<String> = emptyList(),
-    val noPaths: List<String> = emptyList()
 )
 
 internal class FamilyStore(context: android.content.Context) {
@@ -51,38 +40,89 @@ internal class FamilyStore(context: android.content.Context) {
         prefs.edit().putString("contacts", gson.toJson(items)).apply()
     }
 
-    fun loadRejectedSamples(): List<String> {
-        val raw = prefs.getString("rejected_voice_samples", "[]") ?: "[]"
+    /**
+     * Removes the old prompt, spoken-confirmation and rejected-sound recordings.
+     * Pronunciation samples belonging to contacts are explicitly protected.
+     */
+    fun clearLegacyVoiceData(recordingsDirectory: File) {
+        val contacts = loadContacts()
+        val legacyPaths = mutableListOf<String>()
+        legacyPaths += collectPaths(
+            prefs.getString("rejected_voice_samples", "[]") ?: "[]"
+        )
+        legacyPaths += collectPaths(
+            prefs.getString("prompts", "{}") ?: "{}",
+            setOf("askWho", "confirm", "repeat", "notFound")
+        )
+        legacyPaths += collectPaths(
+            prefs.getString("voice_responses", "{}") ?: "{}",
+            setOf("yesPaths", "noPaths")
+        )
+        legacyPaths += contacts.mapNotNull { it.announcementPath }
+
+        val recordingsRoot = try {
+            recordingsDirectory.canonicalFile
+        } catch (_: Exception) {
+            null
+        }
+        val protectedSamples = contacts
+            .flatMap { it.samplePaths }
+            .mapNotNull { path ->
+                try { File(path).canonicalPath } catch (_: Exception) { null }
+            }
+            .toSet()
+
+        if (recordingsRoot != null) {
+            legacyPaths.distinct().forEach { path ->
+                try {
+                    val file = File(path).canonicalFile
+                    if (file.parentFile == recordingsRoot &&
+                        file.canonicalPath !in protectedSamples &&
+                        file.isFile
+                    ) {
+                        file.delete()
+                    }
+                } catch (_: Exception) { }
+            }
+        }
+
+        if (contacts.any { it.announcementPath != null }) {
+            saveContacts(contacts.map { it.copy(announcementPath = null) })
+        }
+
+        prefs.edit()
+            .remove("rejected_voice_samples")
+            .remove("prompts")
+            .remove("voice_responses")
+            .apply()
+    }
+
+    private fun collectPaths(raw: String, acceptedKeys: Set<String>? = null): List<String> {
         return try {
-            val type = object : TypeToken<List<String>>() {}.type
-            gson.fromJson<List<String>>(raw, type)?.filter { it.isNotBlank() } ?: emptyList()
+            val root = JsonParser.parseString(raw)
+            when {
+                root.isJsonArray -> root.asJsonArray.mapNotNull { value ->
+                    if (value.isJsonPrimitive && value.asJsonPrimitive.isString) value.asString
+                    else null
+                }
+                root.isJsonObject -> root.asJsonObject.entrySet()
+                    .filter { acceptedKeys == null || it.key in acceptedKeys }
+                    .flatMap { (_, value) ->
+                        when {
+                            value.isJsonPrimitive && value.asJsonPrimitive.isString ->
+                                listOf(value.asString)
+                            value.isJsonArray -> value.asJsonArray.mapNotNull { item ->
+                                if (item.isJsonPrimitive && item.asJsonPrimitive.isString) item.asString
+                                else null
+                            }
+                            else -> emptyList()
+                        }
+                    }
+                else -> emptyList()
+            }.filter { it.isNotBlank() }
         } catch (_: Exception) {
             emptyList()
         }
-    }
-
-    fun saveRejectedSamples(paths: List<String>) {
-        prefs.edit().putString("rejected_voice_samples", gson.toJson(paths)).apply()
-    }
-
-    fun loadPrompts(): VoicePrompts {
-        val raw = prefs.getString("prompts", "{}") ?: "{}"
-        return try { gson.fromJson(raw, VoicePrompts::class.java) ?: VoicePrompts() }
-        catch (_: Exception) { VoicePrompts() }
-    }
-
-    fun savePrompts(value: VoicePrompts) {
-        prefs.edit().putString("prompts", gson.toJson(value)).apply()
-    }
-
-    fun loadResponses(): VoiceResponses {
-        val raw = prefs.getString("voice_responses", "{}") ?: "{}"
-        return try { gson.fromJson(raw, VoiceResponses::class.java) ?: VoiceResponses() }
-        catch (_: Exception) { VoiceResponses() }
-    }
-
-    fun saveResponses(value: VoiceResponses) {
-        prefs.edit().putString("voice_responses", gson.toJson(value)).apply()
     }
 }
 
