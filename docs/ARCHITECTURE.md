@@ -1,31 +1,25 @@
 # MaDida — architecture hors ligne
 
-## Flux principal
+## Parcours
 
-1. `SimpleAudioRecorder` capture de l'audio PCM mono 16 kHz et écrit un WAV local.
-2. `LocalVoiceMatcher` lit le WAV, coupe les silences, extrait des MFCC, applique une normalisation cepstrale et compare la séquence courante aux échantillons enregistrés avec Dynamic Time Warping.
-3. Pour chaque contact suffisamment entraîné, le moteur agrège les trois distances les plus proches.
-4. Le candidat est accepté seulement si son score est inférieur au seuil configuré et suffisamment meilleur que le deuxième candidat.
-5. L'application joue le message de confirmation et le nom enregistré, puis attend une réponse.
-6. Les réponses OUI/NON sont comparées aux échantillons vocaux correspondants. En cas d'incertitude, l'application ne passe pas l'appel et propose les boutons.
-7. `ACTION_CALL` est déclenché après validation explicite ; le composeur est utilisé comme solution de repli si la permission d'appel direct n'est pas accordée.
+1. L'utilisateur touche le microphone et prononce un nom.
+2. `SimpleAudioRecorder` capture un fichier WAV PCM mono 16 kHz.
+3. `LocalVoiceMatcher` extrait les MFCC, normalise les coefficients et compare l'enregistrement aux exemples de chaque contact avec DTW.
+4. Chaque contact dispose d'une limite de rejet calculée à partir de la dispersion de ses propres exemples. Un son trop éloigné est rejeté.
+5. Le contact reconnu est présenté à l'écran. L'utilisateur confirme avec **OUI** ou annule avec **NON**.
+6. L'appel ne peut être lancé qu'après l'action explicite sur **OUI**.
 
-## Pourquoi ce choix
+Il n'y a plus de consignes vocales, de confirmation OUI/NON parlée, ni d'inscription d'exemples de sons à rejeter.
 
-Le besoin est une classification dans un vocabulaire fermé (noms de proches), et non une dictée ou une conversation. Une transcription ASR pourrait écrire un prénom de façon incorrecte même quand le son est suffisamment proche d'un exemple déjà enregistré. La comparaison acoustique locale évite la dépendance à une langue, à une orthographe, à un réseau et à une API externe.
+## Modules
 
-## Fichiers
+- `MainActivity.kt` — interface Compose, enregistrement, affichage du contact reconnu, confirmation à l'écran et appel.
+- `LocalData.kt` — stockage local, nettoyage des anciens audios, enregistrement WAV et lecture des exemples enregistrés.
+- `LocalVoiceMatcher.kt` — extraction MFCC, DTW et seuil adaptatif par contact.
+- `AndroidManifest.xml` — permissions microphone et téléphone uniquement.
 
-- `MainActivity.kt` — UI Compose, contacts, enregistrement, confirmation et appels.
-- `LocalData.kt` — `FamilyStore`, `SimpleAudioRecorder`, `PromptPlayer`.
-- `LocalVoiceMatcher.kt` — MFCC, DTW, seuils de correspondance et classeur OUI/NON.
+## Limites
 
-## Paramètres à régler après essais réels
+La limite par contact est une heuristique fondée sur les prononciations enregistrées ; elle ne garantit pas qu'un son inconnu sera toujours rejeté. Les seuils doivent être évalués avec la voix réelle, des noms phonétiquement proches, des répétitions et du bruit ambiant. Trois exemples par contact sont le minimum technique ; cinq à huit sont préférables.
 
-Dans `LocalVoiceMatcher.kt` :
-
-- `MAX_DISTANCE` : seuil maximal de distance acoustique.
-- `MIN_MARGIN` : écart minimal entre le meilleur et le deuxième contact.
-- `MIN_NAME_SAMPLES` : minimum d'échantillons de prononciation pour activer un contact.
-
-Ces paramètres ne sont pas des performances garanties. Les régler avec des essais comprenant de vrais appels demandés, des noms proches, des mots hors répertoire, des répétitions et du bruit ambiant.
+La reconnaissance seule ne déclenche jamais un appel. L'application ne doit pas être considérée comme l'unique moyen de joindre les services d'urgence.
