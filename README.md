@@ -44,7 +44,7 @@ gradle --no-daemon clean :app:copyDebugApk
 Le fichier final est créé ici :
 
 ```text
-app/build/outputs/apk/debug/MaDida.apk
+app/build/outputs/apk/madida/MaDida.apk
 ```
 
 Le projet utilise Java 17, Android SDK 35 et Gradle 8.10.2.

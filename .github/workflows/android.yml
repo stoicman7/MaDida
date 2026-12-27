@@ -46,6 +46,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: MaDida-APK
-          path: app/build/outputs/apk/debug/MaDida.apk
+          path: app/build/outputs/apk/madida/MaDida.apk
           if-no-files-found: error
           retention-days: 14

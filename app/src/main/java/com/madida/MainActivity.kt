@@ -27,7 +27,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
@@ -665,7 +665,7 @@ private fun SetupScreen(
                     enabled = !recording,
                     modifier = Modifier.background(Color.White, CircleShape)
                 ) {
-                    Icon(Icons.Default.ArrowBack, contentDescription = "Retour", tint = BrandBlue)
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Retour", tint = BrandBlue)
                 }
             }
         }

@@ -35,7 +35,7 @@ android {
 tasks.register<Copy>("copyDebugApk") {
     dependsOn("assembleDebug")
     from(layout.buildDirectory.file("outputs/apk/debug/app-debug.apk"))
-    into(layout.buildDirectory.dir("outputs/apk/debug"))
+    into(layout.buildDirectory.dir("outputs/apk/madida"))
     rename { "MaDida.apk" }
 }
 
