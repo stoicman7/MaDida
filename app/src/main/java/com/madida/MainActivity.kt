@@ -158,11 +158,7 @@ class MainActivity : ComponentActivity() {
                             recordingTask = recordingTask,
                             selectedContactId = selectedContactId,
                             status = status,
-                            onBack = {
-                                if (isRecording) stopCurrentRecording()
-                                screen = AppScreen.HOME
-                                playPrompt(prompts.askWho)
-                            },
+                            onBack = { screen = AppScreen.HOME; playPrompt(prompts.askWho) },
                             onPlaySample = { playAudioSample(it) },
                             onAddContact = { name, phone, aliases -> addContact(name, phone, aliases) },
                             onSelectContact = { selectedContactId = it },
@@ -349,6 +345,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startRecording(task: RecordingTask) {
+        if (isRecording) {
+            status = "Terminez l'enregistrement en cours avant d'en démarrer un autre."
+            return
+        }
         if (task == RecordingTask.CALL_NAME || task == RecordingTask.TEST_NAME) {
             if (contacts.isEmpty()) {
                 status = "Ajoutez d'abord les contacts dans les réglages famille."
@@ -704,7 +704,7 @@ private fun HomeScreen(
                     Text("Appels en famille", fontSize = 12.sp, color = MutedText)
                 }
             }
-            TextButton(onClick = onOpenSetup) {
+            TextButton(onClick = onOpenSetup, enabled = !recording) {
                 Icon(Icons.Default.Settings, contentDescription = "Réglages famille", tint = BrandBlue)
             }
         }
@@ -821,7 +821,8 @@ private fun HomeScreen(
                         onClick = onYes,
                         modifier = Modifier.weight(1f).height(72.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = RecordingGreen),
-                        shape = RoundedCornerShape(18.dp)
+                        shape = RoundedCornerShape(18.dp),
+                        enabled = !recording
                     ) {
                         Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(25.dp))
                         Spacer(Modifier.width(8.dp))
@@ -831,7 +832,8 @@ private fun HomeScreen(
                         onClick = onNo,
                         modifier = Modifier.weight(1f).height(72.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = DangerRed),
-                        shape = RoundedCornerShape(18.dp)
+                        shape = RoundedCornerShape(18.dp),
+                        enabled = !recording
                     ) {
                         Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(25.dp))
                         Spacer(Modifier.width(8.dp))
@@ -911,7 +913,7 @@ private fun SetupScreen(
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Configuration MaDida", fontSize = 23.sp, fontWeight = FontWeight.Bold, color = BrandBlue)
-                TextButton(onClick = onBack) { Text("Retour", color = BrandBlue) }
+                TextButton(onClick = onBack, enabled = !recording) { Text("Retour", color = BrandBlue) }
             }
             Text("Cet écran est destiné à la famille. La grand-mère n'a pas besoin de le consulter.", color = MutedText, fontSize = 13.sp)
         }
