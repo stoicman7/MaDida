@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
@@ -68,9 +69,15 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
 
-private val DeepRed = Color(0xFF950606)
-private val PaleRed = Color(0xFFFFEEEE)
-private val DarkText = Color(0xFF202020)
+private val BrandBlue = Color(0xFF173B57)
+private val PaleBlue = Color(0xFFEAF2F7)
+private val RecordingGreen = Color(0xFF168653)
+private val PaleGreen = Color(0xFFE6F5EC)
+private val DangerRed = Color(0xFFB3261E)
+private val DarkText = Color(0xFF1B2633)
+private val MutedText = Color(0xFF647184)
+private val ScreenBackground = Color(0xFFF5F7FA)
+private val OutlineColor = Color(0xFFD8E0E8)
 
 class MainActivity : ComponentActivity() {
     private lateinit var store: FamilyStore
@@ -117,7 +124,7 @@ class MainActivity : ComponentActivity() {
             MaterialTheme {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
-                    color = Color(0xFFFFFBFB)
+                    color = ScreenBackground
                 ) {
                     if (screen == AppScreen.HOME) {
                         HomeScreen(
@@ -151,7 +158,12 @@ class MainActivity : ComponentActivity() {
                             recordingTask = recordingTask,
                             selectedContactId = selectedContactId,
                             status = status,
-                            onBack = { screen = AppScreen.HOME; playPrompt(prompts.askWho) },
+                            onBack = {
+                                if (isRecording) stopCurrentRecording()
+                                screen = AppScreen.HOME
+                                playPrompt(prompts.askWho)
+                            },
+                            onPlaySample = { playAudioSample(it) },
                             onAddContact = { name, phone, aliases -> addContact(name, phone, aliases) },
                             onSelectContact = { selectedContactId = it },
                             onDeleteContact = { deleteContact(it) },
@@ -187,6 +199,22 @@ class MainActivity : ComponentActivity() {
         responses = store.loadResponses()
         rejectedSamples = store.loadRejectedSamples()
         if (selectedContactId.isBlank() && contacts.isNotEmpty()) selectedContactId = contacts.first().id
+    }
+
+    private fun playAudioSample(path: String) {
+        if (isRecording) return
+        try {
+            val recordingsDirectory = File(filesDir, "recordings").canonicalFile
+            val candidate = File(path).canonicalFile
+            if (candidate.parentFile != recordingsDirectory || !candidate.isFile) {
+                status = "Cet enregistrement n'est plus disponible."
+                return
+            }
+            player.playSequence(listOf(candidate.absolutePath))
+            status = "Lecture de l'enregistrement."
+        } catch (_: Exception) {
+            status = "Impossible de lire cet enregistrement."
+        }
     }
 
     private fun deleteContact(contactId: String) {
@@ -372,15 +400,15 @@ class MainActivity : ComponentActivity() {
             recordingTask = task
             isRecording = true
             status = when (task) {
-                RecordingTask.CALL_NAME -> "Écoute… dites le prénom, puis touchez STOP."
-                RecordingTask.TEST_NAME -> "Test : prononcez un nom, puis touchez STOP. Aucun appel ne sera lancé."
-                RecordingTask.CONFIRMATION -> "Écoute… dites oui ou non, puis touchez STOP."
-                RecordingTask.ENROLLMENT -> "La personne qui utilisera MaDida prononce le nom, puis touchez STOP."
-                RecordingTask.REJECT_ENROLLMENT -> "La même personne prononce un mot ou un son qui ne correspond à aucun contact, puis touchez STOP."
-                RecordingTask.CONTACT_LABEL -> "Un membre de la famille prononce le nom, puis touchez STOP."
-                RecordingTask.YES_ENROLLMENT -> "Prononcez votre réponse OUI, puis touchez STOP."
-                RecordingTask.NO_ENROLLMENT -> "Prononcez votre réponse NON, puis touchez STOP."
-                else -> "Enregistrement de la phrase… touchez STOP à la fin."
+                RecordingTask.CALL_NAME -> "Écoute en cours : dites le prénom, puis touchez le bouton vert pour terminer."
+                RecordingTask.TEST_NAME -> "Test en cours : prononcez un nom, puis touchez le bouton vert. Aucun appel ne sera lancé."
+                RecordingTask.CONFIRMATION -> "Écoute en cours : dites oui ou non, puis touchez le bouton vert pour terminer."
+                RecordingTask.ENROLLMENT -> "Prononcez le nom clairement, puis touchez le bouton vert pour terminer."
+                RecordingTask.REJECT_ENROLLMENT -> "Prononcez un son sans rapport avec les contacts, puis touchez le bouton vert."
+                RecordingTask.CONTACT_LABEL -> "Prononcez le nom à annoncer, puis touchez le bouton vert."
+                RecordingTask.YES_ENROLLMENT -> "Prononcez OUI clairement, puis touchez le bouton vert."
+                RecordingTask.NO_ENROLLMENT -> "Prononcez NON clairement, puis touchez le bouton vert."
+                else -> "Parlez clairement, puis touchez le bouton vert pour terminer."
             }
         } catch (e: Exception) {
             status = "Impossible de démarrer le microphone : ${e.localizedMessage ?: "erreur"}"
@@ -653,62 +681,191 @@ private fun HomeScreen(
     onNo: () -> Unit,
     onOpenSetup: () -> Unit
 ) {
+    val mainColor = if (recording) RecordingGreen else BrandBlue
     Column(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 20.dp),
+        modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("MaDida", fontSize = 25.sp, fontWeight = FontWeight.Bold, color = DeepRed)
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    Modifier.size(42.dp).background(PaleBlue, RoundedCornerShape(14.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Default.Call, contentDescription = null, tint = BrandBlue, modifier = Modifier.size(24.dp))
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                    Text("MaDida", fontSize = 25.sp, fontWeight = FontWeight.Bold, color = BrandBlue)
+                    Text("Appels en famille", fontSize = 12.sp, color = MutedText)
+                }
+            }
             TextButton(onClick = onOpenSetup) {
-                Icon(Icons.Default.Settings, contentDescription = "Réglages famille", tint = DeepRed)
+                Icon(Icons.Default.Settings, contentDescription = "Réglages famille", tint = BrandBlue)
             }
         }
+
+        if (recording) {
+            Surface(color = PaleGreen, shape = RoundedCornerShape(50.dp)) {
+                Row(
+                    Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(9.dp)
+                ) {
+                    Box(Modifier.size(9.dp).background(RecordingGreen, CircleShape))
+                    Text(
+                        "ENREGISTREMENT EN COURS",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = RecordingGreen
+                    )
+                }
+            }
+        } else {
+            Spacer(Modifier.height(8.dp))
+        }
+
         if (matchedContact == null) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center, modifier = Modifier.weight(1f)) {
-                Text("Qui voulez-vous appeler ?", fontSize = 24.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, color = DarkText)
-                Spacer(Modifier.height(28.dp))
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(
+                    "Qui voulez-vous appeler ?",
+                    fontSize = 25.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    color = DarkText
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    if (recording) "Parlez maintenant. Touchez le bouton pour terminer."
+                    else "Dites simplement le prénom de votre proche.",
+                    fontSize = 15.sp,
+                    color = MutedText,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(Modifier.height(30.dp))
                 Box(
-                    modifier = Modifier.size(190.dp).background(if (recording) Color(0xFFBDBDBD) else DeepRed, CircleShape)
+                    modifier = Modifier
+                        .size(190.dp)
+                        .background(mainColor, CircleShape)
+                        .border(8.dp, if (recording) PaleGreen else PaleBlue, CircleShape)
                         .clickable(onClick = onMainAction),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(if (recording) Icons.Default.Stop else Icons.Default.Mic, contentDescription = if (recording) "Arrêter" else "Parler", tint = Color.White, modifier = Modifier.size(86.dp))
+                    Icon(
+                        if (recording) Icons.Default.Stop else Icons.Default.Mic,
+                        contentDescription = if (recording) "Arrêter l'enregistrement" else "Parler pour choisir un contact",
+                        tint = Color.White,
+                        modifier = Modifier.size(82.dp)
+                    )
                 }
-                Spacer(Modifier.height(16.dp))
-                Text(if (recording) "TOUCHEZ POUR TERMINER" else "TOUCHEZ POUR PARLER", fontWeight = FontWeight.Bold, color = DeepRed, fontSize = 16.sp)
+                Spacer(Modifier.height(18.dp))
+                Text(
+                    if (recording) "TOUCHEZ POUR ARRÊTER" else "TOUCHEZ POUR PARLER",
+                    fontWeight = FontWeight.Bold,
+                    color = mainColor,
+                    fontSize = 16.sp
+                )
             }
         } else {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center, modifier = Modifier.weight(1f)) {
-                Text("Voulez-vous appeler ?", fontSize = 23.sp, fontWeight = FontWeight.SemiBold, color = DarkText)
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(
+                    "Voulez-vous appeler cette personne ?",
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    color = DarkText
+                )
                 Spacer(Modifier.height(22.dp))
-                Box(Modifier.size(132.dp).background(PaleRed, CircleShape), contentAlignment = Alignment.Center) {
-                    Text(matchedContact.displayName.take(1).uppercase(), fontSize = 52.sp, color = DeepRed, fontWeight = FontWeight.Bold)
+                Surface(color = PaleBlue, shape = RoundedCornerShape(26.dp)) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(vertical = 22.dp, horizontal = 16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Box(
+                            Modifier.size(112.dp).background(Color.White, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                matchedContact.displayName.take(1).uppercase(),
+                                fontSize = 48.sp,
+                                color = BrandBlue,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Spacer(Modifier.height(14.dp))
+                        Text(
+                            matchedContact.displayName,
+                            fontSize = 27.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = DarkText,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(matchedContact.phoneNumber, fontSize = 14.sp, color = MutedText)
+                    }
                 }
-                Spacer(Modifier.height(14.dp))
-                Text(matchedContact.displayName, fontSize = 28.sp, fontWeight = FontWeight.Bold, color = DarkText)
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(20.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button(onClick = onYes, modifier = Modifier.weight(1f).height(76.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF207A38)), shape = RoundedCornerShape(18.dp)) {
-                        Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(26.dp))
+                    Button(
+                        onClick = onYes,
+                        modifier = Modifier.weight(1f).height(72.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = RecordingGreen),
+                        shape = RoundedCornerShape(18.dp)
+                    ) {
+                        Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(25.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("OUI", fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     }
-                    Button(onClick = onNo, modifier = Modifier.weight(1f).height(76.dp), colors = ButtonDefaults.buttonColors(containerColor = DeepRed), shape = RoundedCornerShape(18.dp)) {
-                        Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(26.dp))
+                    Button(
+                        onClick = onNo,
+                        modifier = Modifier.weight(1f).height(72.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = DangerRed),
+                        shape = RoundedCornerShape(18.dp)
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(25.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("NON", fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     }
                 }
-                Spacer(Modifier.height(22.dp))
-                Button(onClick = onMainAction, modifier = Modifier.fillMaxWidth().height(72.dp), colors = ButtonDefaults.buttonColors(containerColor = DeepRed), shape = RoundedCornerShape(18.dp)) {
-                    Icon(if (recording) Icons.Default.Stop else Icons.Default.Mic, contentDescription = null, modifier = Modifier.size(26.dp))
+                Spacer(Modifier.height(18.dp))
+                Button(
+                    onClick = onMainAction,
+                    modifier = Modifier.fillMaxWidth().height(68.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = mainColor),
+                    shape = RoundedCornerShape(18.dp)
+                ) {
+                    Icon(
+                        if (recording) Icons.Default.Stop else Icons.Default.Mic,
+                        contentDescription = null,
+                        modifier = Modifier.size(25.dp)
+                    )
                     Spacer(Modifier.width(10.dp))
-                    Text(if (recording) "ARRÊTER" else "RÉPONDRE À LA VOIX", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Text(
+                        if (recording) "ARRÊTER L'ÉCOUTE" else "RÉPONDRE À LA VOIX",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp
+                    )
                 }
             }
         }
-        Text(status, fontSize = 14.sp, color = Color(0xFF555555), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp))
+        Text(
+            status,
+            fontSize = 14.sp,
+            color = if (recording) RecordingGreen else MutedText,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp)
+        )
     }
 }
 
@@ -724,6 +881,7 @@ private fun SetupScreen(
     selectedContactId: String,
     status: String,
     onBack: () -> Unit,
+    onPlaySample: (String) -> Unit,
     onAddContact: (String, String, String) -> Unit,
     onSelectContact: (String) -> Unit,
     onDeleteContact: (String) -> Unit,
@@ -752,10 +910,30 @@ private fun SetupScreen(
     ) {
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Configuration MaDida", fontSize = 23.sp, fontWeight = FontWeight.Bold, color = DeepRed)
-                TextButton(onClick = onBack) { Text("Retour", color = DeepRed) }
+                Text("Configuration MaDida", fontSize = 23.sp, fontWeight = FontWeight.Bold, color = BrandBlue)
+                TextButton(onClick = onBack) { Text("Retour", color = BrandBlue) }
             }
-            Text("Cet écran est destiné à la famille. La grand-mère n'a pas besoin de le consulter.", color = Color.DarkGray, fontSize = 13.sp)
+            Text("Cet écran est destiné à la famille. La grand-mère n'a pas besoin de le consulter.", color = MutedText, fontSize = 13.sp)
+        }
+        if (recording) {
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = PaleGreen),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(Icons.Default.Mic, contentDescription = null, tint = RecordingGreen, modifier = Modifier.size(28.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("ENREGISTREMENT EN COURS", color = RecordingGreen, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text("Touchez à nouveau le bouton vert pour terminer.", color = DarkText, fontSize = 13.sp)
+                        }
+                    }
+                }
+            }
         }
         item {
             Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
@@ -764,7 +942,7 @@ private fun SetupScreen(
                     OutlinedTextField(value = name, onValueChange = { name = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Nom affiché") }, singleLine = true)
                     OutlinedTextField(value = phone, onValueChange = { phone = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Numéro de téléphone") }, singleLine = true)
                     OutlinedTextField(value = aliases, onValueChange = { aliases = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Autres surnoms (enregistrez aussi chaque surnom comme prononciation)") })
-                    Button(onClick = { onAddContact(name, phone, aliases); name = ""; phone = ""; aliases = "" }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = DeepRed)) {
+                    Button(onClick = { onAddContact(name, phone, aliases); name = ""; phone = ""; aliases = "" }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = BrandBlue)) {
                         Icon(Icons.Default.PersonAdd, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
                         Text("Ajouter le contact")
@@ -781,7 +959,15 @@ private fun SetupScreen(
                 onClick = { if (testingNow) onStopRecording() else onTestRecognition() },
                 modifier = Modifier.fillMaxWidth(),
                 enabled = testingNow || (!recording && contacts.isNotEmpty() &&
-                    contacts.all { it.samplePaths.size >= 3 } && rejectedSamples.size >= 3)
+                    contacts.all { it.samplePaths.size >= 3 } && rejectedSamples.size >= 3),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = if (testingNow) RecordingGreen else Color.Transparent,
+                    contentColor = if (testingNow) Color.White else BrandBlue
+                ),
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    if (testingNow) RecordingGreen else OutlineColor
+                )
             ) {
                 Icon(if (testingNow) Icons.Default.Stop else Icons.Default.Mic, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
@@ -791,8 +977,8 @@ private fun SetupScreen(
         items(contacts, key = { it.id }) { contact ->
             val selected = selectedContactId == contact.id
             Card(
-                modifier = Modifier.fillMaxWidth().clickable { onSelectContact(contact.id) }.border(if (selected) 2.dp else 1.dp, if (selected) DeepRed else Color.LightGray, RoundedCornerShape(14.dp)),
-                colors = CardDefaults.cardColors(containerColor = if (selected) PaleRed else Color.White),
+                modifier = Modifier.fillMaxWidth().clickable { onSelectContact(contact.id) }.border(if (selected) 2.dp else 1.dp, if (selected) BrandBlue else Color.LightGray, RoundedCornerShape(14.dp)),
+                colors = CardDefaults.cardColors(containerColor = if (selected) PaleBlue else Color.White),
                 shape = RoundedCornerShape(14.dp)
             ) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -803,7 +989,14 @@ private fun SetupScreen(
                         Column(Modifier.weight(1f)) {
                             Text(contact.displayName, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                             Text(contact.phoneNumber, color = Color.DarkGray, fontSize = 13.sp)
-                            Text("Exemples enregistrés : ${contact.samplePaths.size}", color = Color.DarkGray, fontSize = 13.sp)
+                            Text("Exemples enregistrés : ${contact.samplePaths.size}", color = MutedText, fontSize = 13.sp)
+                            Text(
+                                if (contact.samplePaths.size >= 3) "Reconnaissance : prêt"
+                                else "Encore ${3 - contact.samplePaths.size} exemple(s) minimum",
+                                color = if (contact.samplePaths.size >= 3) RecordingGreen else MutedText,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                         IconButton(
                             onClick = { contactToDelete = contact },
@@ -812,13 +1005,14 @@ private fun SetupScreen(
                             Icon(
                                 Icons.Default.Delete,
                                 contentDescription = "Supprimer ${contact.displayName}",
-                                tint = DeepRed
+                                tint = DangerRed
                             )
                         }
                     }
                     contact.samplePaths.forEachIndexed { index, audioPath ->
                         AudioSampleRow(
                             label = "Prononciation ${index + 1}",
+                            onPlay = { onPlaySample(audioPath) },
                             onDelete = {
                                 audioToDelete = PendingAudioDeletion("la prononciation ${index + 1} de ${contact.displayName}") {
                                     onDeleteContactSample(contact.id, audioPath)
@@ -833,7 +1027,15 @@ private fun SetupScreen(
                     OutlinedButton(
                         onClick = { if (recordingSample) onStopRecording() else onRecordSample(contact.id) },
                         modifier = Modifier.fillMaxWidth(),
-                        enabled = !recording || recordingSample
+                        enabled = !recording || recordingSample,
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = if (recordingSample) RecordingGreen else Color.Transparent,
+                            contentColor = if (recordingSample) Color.White else BrandBlue
+                        ),
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            if (recordingSample) RecordingGreen else OutlineColor
+                        )
                     ) {
                         Icon(if (recordingSample) Icons.Default.Stop else Icons.Default.Mic, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
@@ -842,6 +1044,7 @@ private fun SetupScreen(
                     if (contact.announcementPath != null) {
                         AudioSampleRow(
                             label = "Audio du nom à annoncer",
+                            onPlay = { onPlaySample(contact.announcementPath!!) },
                             onDelete = {
                                 audioToDelete = PendingAudioDeletion("l'audio d'annonce de ${contact.displayName}") {
                                     onDeleteContactAnnouncement(contact.id)
@@ -858,7 +1061,15 @@ private fun SetupScreen(
                     OutlinedButton(
                         onClick = { if (recordingAnnouncement) onStopRecording() else onRecordAnnouncement(contact.id) },
                         modifier = Modifier.fillMaxWidth(),
-                        enabled = !recording || recordingAnnouncement
+                        enabled = !recording || recordingAnnouncement,
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = if (recordingAnnouncement) RecordingGreen else Color.Transparent,
+                            contentColor = if (recordingAnnouncement) Color.White else BrandBlue
+                        ),
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            if (recordingAnnouncement) RecordingGreen else OutlineColor
+                        )
                     ) {
                         Icon(if (recordingAnnouncement) Icons.Default.Stop else Icons.Default.Call, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
@@ -872,10 +1083,11 @@ private fun SetupScreen(
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Sons et mots à rejeter", fontWeight = FontWeight.Bold, fontSize = 18.sp)
                     Text("La personne qui utilisera MaDida doit enregistrer au moins trois exemples qui ne correspondent à aucun contact : mots quelconques, syllabes ou sons volontairement étrangers. Cinq à huit exemples variés sont préférables.", color = Color.DarkGray, fontSize = 13.sp)
-                    Text("Exemples à rejeter : ${rejectedSamples.size}", color = DeepRed, fontWeight = FontWeight.SemiBold)
+                    Text("Exemples à rejeter : ${rejectedSamples.size}", color = BrandBlue, fontWeight = FontWeight.SemiBold)
                     rejectedSamples.forEachIndexed { index, audioPath ->
                         AudioSampleRow(
                             label = "Son à rejeter ${index + 1}",
+                            onPlay = { onPlaySample(audioPath) },
                             onDelete = {
                                 audioToDelete = PendingAudioDeletion("le son à rejeter ${index + 1}") {
                                     onDeleteRejectedSample(audioPath)
@@ -888,7 +1100,15 @@ private fun SetupScreen(
                     OutlinedButton(
                         onClick = { if (recordingRejected) onStopRecording() else onRecordRejectedSample() },
                         modifier = Modifier.fillMaxWidth(),
-                        enabled = !recording || recordingRejected
+                        enabled = !recording || recordingRejected,
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = if (recordingRejected) RecordingGreen else Color.Transparent,
+                            contentColor = if (recordingRejected) Color.White else BrandBlue
+                        ),
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            if (recordingRejected) RecordingGreen else OutlineColor
+                        )
                     ) {
                         Icon(if (recordingRejected) Icons.Default.Stop else Icons.Default.Mic, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
@@ -902,10 +1122,11 @@ private fun SetupScreen(
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Réponses vocales de votre grand-mère", fontWeight = FontWeight.Bold, fontSize = 18.sp)
                     Text("Pour confirmer un appel sans toucher l'écran, enregistrez au moins deux façons naturelles de dire OUI et deux de dire NON, dans sa variante de kabyle.", color = Color.DarkGray, fontSize = 13.sp)
-                    Text("OUI : ${responses.yesPaths.size} exemples  •  NON : ${responses.noPaths.size} exemples", color = DeepRed, fontWeight = FontWeight.SemiBold)
+                    Text("OUI : ${responses.yesPaths.size} exemples  •  NON : ${responses.noPaths.size} exemples", color = BrandBlue, fontWeight = FontWeight.SemiBold)
                     responses.yesPaths.forEachIndexed { index, audioPath ->
                         AudioSampleRow(
                             label = "OUI — exemple ${index + 1}",
+                            onPlay = { onPlaySample(audioPath) },
                             onDelete = {
                                 audioToDelete = PendingAudioDeletion("cet exemple de réponse OUI") {
                                     onDeleteResponseSample("yes", audioPath)
@@ -918,7 +1139,15 @@ private fun SetupScreen(
                     OutlinedButton(
                         onClick = { if (recordingYes) onStopRecording() else onRecordResponse("yes") },
                         modifier = Modifier.fillMaxWidth(),
-                        enabled = !recording || recordingYes
+                        enabled = !recording || recordingYes,
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = if (recordingYes) RecordingGreen else Color.Transparent,
+                            contentColor = if (recordingYes) Color.White else BrandBlue
+                        ),
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            if (recordingYes) RecordingGreen else OutlineColor
+                        )
                     ) {
                         Icon(if (recordingYes) Icons.Default.Stop else Icons.Default.Mic, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
@@ -927,6 +1156,7 @@ private fun SetupScreen(
                     responses.noPaths.forEachIndexed { index, audioPath ->
                         AudioSampleRow(
                             label = "NON — exemple ${index + 1}",
+                            onPlay = { onPlaySample(audioPath) },
                             onDelete = {
                                 audioToDelete = PendingAudioDeletion("cet exemple de réponse NON") {
                                     onDeleteResponseSample("no", audioPath)
@@ -939,7 +1169,15 @@ private fun SetupScreen(
                     OutlinedButton(
                         onClick = { if (recordingNo) onStopRecording() else onRecordResponse("no") },
                         modifier = Modifier.fillMaxWidth(),
-                        enabled = !recording || recordingNo
+                        enabled = !recording || recordingNo,
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = if (recordingNo) RecordingGreen else Color.Transparent,
+                            contentColor = if (recordingNo) Color.White else BrandBlue
+                        ),
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            if (recordingNo) RecordingGreen else OutlineColor
+                        )
                     ) {
                         Icon(if (recordingNo) Icons.Default.Stop else Icons.Default.Mic, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
@@ -955,33 +1193,39 @@ private fun SetupScreen(
         item {
             PromptRecordRow(
                 "Demander qui appeler", "askWho", prompts.askWho, recording, recordingTask,
-                onRecordPrompt, onStopRecording,
+                onRecordPrompt, onStopRecording, onPlaySample,
                 onDelete = { audioToDelete = PendingAudioDeletion("l'audio « Demander qui appeler »") { onDeletePrompt("askWho") } }
             )
         }
         item {
             PromptRecordRow(
                 "Demander confirmation", "confirm", prompts.confirm, recording, recordingTask,
-                onRecordPrompt, onStopRecording,
+                onRecordPrompt, onStopRecording, onPlaySample,
                 onDelete = { audioToDelete = PendingAudioDeletion("l'audio « Demander confirmation »") { onDeletePrompt("confirm") } }
             )
         }
         item {
             PromptRecordRow(
                 "Demander de répéter", "repeat", prompts.repeat, recording, recordingTask,
-                onRecordPrompt, onStopRecording,
+                onRecordPrompt, onStopRecording, onPlaySample,
                 onDelete = { audioToDelete = PendingAudioDeletion("l'audio « Demander de répéter »") { onDeletePrompt("repeat") } }
             )
         }
         item {
             PromptRecordRow(
                 "Nom non reconnu", "notFound", prompts.notFound, recording, recordingTask,
-                onRecordPrompt, onStopRecording,
+                onRecordPrompt, onStopRecording, onPlaySample,
                 onDelete = { audioToDelete = PendingAudioDeletion("l'audio « Nom non reconnu »") { onDeletePrompt("notFound") } }
             )
         }
         item {
-            Text(status, color = DeepRed, fontSize = 14.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp), textAlign = TextAlign.Center)
+            Text(
+                status,
+                color = if (recording) RecordingGreen else MutedText,
+                fontSize = 14.sp,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                textAlign = TextAlign.Center
+            )
             Spacer(Modifier.height(24.dp))
         }
     }
@@ -995,7 +1239,7 @@ private fun SetupScreen(
                 TextButton(onClick = {
                     target.onDelete()
                     audioToDelete = null
-                }) { Text("Supprimer", color = DeepRed) }
+                }) { Text("Supprimer", color = DangerRed) }
             },
             dismissButton = {
                 TextButton(onClick = { audioToDelete = null }) { Text("Annuler") }
@@ -1017,7 +1261,7 @@ private fun SetupScreen(
                         contactToDelete = null
                     }
                 ) {
-                    Text("Supprimer", color = DeepRed)
+                    Text("Supprimer", color = DangerRed)
                 }
             },
             dismissButton = {
@@ -1037,6 +1281,7 @@ private data class PendingAudioDeletion(
 @Composable
 private fun AudioSampleRow(
     label: String,
+    onPlay: () -> Unit,
     onDelete: () -> Unit,
     enabled: Boolean
 ) {
@@ -1044,9 +1289,12 @@ private fun AudioSampleRow(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, modifier = Modifier.weight(1f), color = Color.DarkGray, fontSize = 13.sp)
+        Text(label, modifier = Modifier.weight(1f), color = MutedText, fontSize = 13.sp)
+        IconButton(onClick = onPlay, enabled = enabled) {
+            Icon(Icons.Default.PlayArrow, contentDescription = "Écouter $label", tint = BrandBlue)
+        }
         IconButton(onClick = onDelete, enabled = enabled) {
-            Icon(Icons.Default.Delete, contentDescription = "Supprimer $label", tint = DeepRed)
+            Icon(Icons.Default.Delete, contentDescription = "Supprimer $label", tint = DangerRed)
         }
     }
 }
@@ -1060,6 +1308,7 @@ private fun PromptRecordRow(
     recordingTask: RecordingTask,
     onRecord: (String) -> Unit,
     onStop: () -> Unit,
+    onPlay: (String) -> Unit,
     onDelete: (() -> Unit)? = null
 ) {
     Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(12.dp)) {
@@ -1069,15 +1318,29 @@ private fun PromptRecordRow(
                 Text(if (path != null) "Enregistrée" else "Pas encore enregistrée", color = Color.Gray, fontSize = 12.sp)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (path != null) {
+                    IconButton(onClick = { onPlay(path) }, enabled = !recording) {
+                        Icon(Icons.Default.PlayArrow, contentDescription = "Écouter $title", tint = BrandBlue)
+                    }
+                }
+                val recordingThisPrompt = recording && recordingTask == RecordingTask.fromPromptKey(key)
                 OutlinedButton(
-                    onClick = { if (recording && recordingTask == RecordingTask.fromPromptKey(key)) onStop() else if (!recording) onRecord(key) },
-                    enabled = !recording || recordingTask == RecordingTask.fromPromptKey(key)
+                    onClick = { if (recordingThisPrompt) onStop() else if (!recording) onRecord(key) },
+                    enabled = !recording || recordingThisPrompt,
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = if (recordingThisPrompt) RecordingGreen else Color.Transparent,
+                        contentColor = if (recordingThisPrompt) Color.White else BrandBlue
+                    ),
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        if (recordingThisPrompt) RecordingGreen else OutlineColor
+                    )
                 ) {
-                    Text(if (recording && recordingTask == RecordingTask.fromPromptKey(key)) "STOP" else "Enregistrer")
+                    Text(if (recordingThisPrompt) "Arrêter" else "Enregistrer")
                 }
                 if (path != null && onDelete != null) {
                     IconButton(onClick = onDelete, enabled = !recording) {
-                        Icon(Icons.Default.Delete, contentDescription = "Supprimer l'audio", tint = DeepRed)
+                        Icon(Icons.Default.Delete, contentDescription = "Supprimer l'audio", tint = BrandBlue)
                     }
                 }
             }
