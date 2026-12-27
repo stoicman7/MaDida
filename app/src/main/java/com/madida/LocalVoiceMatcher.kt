@@ -29,7 +29,6 @@ internal object LocalVoiceMatcher {
     private const val CEPSTRA = 12
     private const val FEATURE_DIMENSIONS = CEPSTRA * 2
     private const val DELTA_SCALE = 2.0
-    private const val MAX_DISTANCE = 0.82
     private const val MAX_REFERENCES_PER_DECISION = 3
     private const val MAX_AUDIO_SECONDS = 10
 
