@@ -30,7 +30,6 @@ internal object LocalVoiceMatcher {
     private const val FEATURE_DIMENSIONS = CEPSTRA * 2
     private const val DELTA_SCALE = 2.0
     private const val MAX_DISTANCE = 0.82
-    private const val MIN_MARGIN = 0.10
     private const val MAX_REFERENCES_PER_DECISION = 3
     private const val MAX_AUDIO_SECONDS = 10
 
@@ -45,12 +44,7 @@ internal object LocalVoiceMatcher {
 
     data class ContactDecision(
         val contact: FamilyContact? = null,
-        val status: String,
-        val bestDistance: Double? = null,
-        val margin: Double? = null,
-        val bestCandidate: FamilyContact? = null,
-        val negativeDistance: Double? = null,
-        val rejectionLimit: Double? = null
+        val status: String
     )
 
     private data class ContactScore(
@@ -59,63 +53,30 @@ internal object LocalVoiceMatcher {
         val rejectionLimit: Double
     )
 
-    fun identify(
-        audioFile: File,
-        contacts: List<FamilyContact>,
-        rejectedSamplePaths: List<String>
-    ): ContactDecision {
+    /**
+     * Compares a new recording only with enrolled pronunciations.
+     * Each contact gets a rejection threshold from variation among its own
+     * saved examples. This threshold is a heuristic, not a guarantee.
+     */
+    fun identify(audioFile: File, contacts: List<FamilyContact>): ContactDecision {
         val query = getFeatures(audioFile)
             ?: return ContactDecision(status = "audio_invalid")
-
-        if (contacts.isEmpty()) {
-            return ContactDecision(status = "need_enrollment")
-        }
-
-        // A positive-only database cannot reliably distinguish a valid name from
-        // an unrelated utterance that happens to be acoustically close.
-        val rejectedReferences = rejectedSamplePaths
-            .filter { it.isNotBlank() }
-            .distinct()
-            .map(::File)
-            .mapNotNull(::getFeatures)
-        if (rejectedReferences.size < 3) {
-            return ContactDecision(status = "need_rejection_calibration")
-        }
-
-        val negativeDistances = rejectedReferences
-            .map { reference -> dtwDistance(query, reference) }
-            .filter { it.isFinite() }
-            .sorted()
-        if (negativeDistances.size < 3) {
-            return ContactDecision(status = "need_rejection_calibration")
-        }
-        // One strong match to a known non-contact sound is enough to reject
-        // the query; averaging distant negative examples could hide that match.
-        val negativeDistance = negativeDistances.first()
+        if (contacts.isEmpty()) return ContactDecision(status = "need_enrollment")
 
         val scores = mutableListOf<ContactScore>()
-
         for (contact in contacts) {
-            val sampleFiles = contact.samplePaths
+            val references = contact.samplePaths
                 .filter { it.isNotBlank() }
                 .distinct()
                 .map(::File)
-
-            // Every contact must be calibrated; otherwise the nearest-contact search
-            // would ignore part of the family list and could suggest the wrong person.
-            val references = sampleFiles.mapNotNull(::getFeatures)
-            if (references.size < 3) {
-                return ContactDecision(status = "need_calibration")
-            }
+                .mapNotNull(::getFeatures)
+            if (references.size < 3) return ContactDecision(status = "need_calibration")
 
             val queryDistances = references
                 .map { reference -> dtwDistance(query, reference) }
                 .filter { it.isFinite() }
                 .sorted()
-
-            if (queryDistances.size < 3) {
-                return ContactDecision(status = "need_calibration")
-            }
+            if (queryDistances.size < 3) return ContactDecision(status = "need_calibration")
 
             val genuineDistances = references.indices.mapNotNull { index ->
                 val otherDistances = references.indices
@@ -123,20 +84,13 @@ internal object LocalVoiceMatcher {
                     .map { other -> dtwDistance(references[index], references[other]) }
                     .filter { it.isFinite() }
                     .sorted()
-
                 if (otherDistances.size < 2) null else averageBest(otherDistances)
             }.filter { it.isFinite() }
-
-            if (genuineDistances.size < 3) {
-                return ContactDecision(status = "need_calibration")
-            }
+            if (genuineDistances.size < 3) return ContactDecision(status = "need_calibration")
 
             val center = median(genuineDistances)
             val deviations = genuineDistances.map { abs(it - center) }
             val mad = median(deviations)
-
-            // Speaker- and contact-specific rejection limit derived from the enrolled
-            // examples, not a universal raw-distance constant.
             val tolerance = max(3.0 * mad, max(center * 0.35, 0.01))
             val rejectionLimit = center + tolerance
 
@@ -149,42 +103,12 @@ internal object LocalVoiceMatcher {
             )
         }
 
-        if (scores.isEmpty()) {
-            return ContactDecision(status = "need_calibration")
+        val best = scores.minByOrNull { it.distance }
+            ?: return ContactDecision(status = "need_calibration")
+        if (best.distance > best.rejectionLimit) {
+            return ContactDecision(status = "unknown_sound")
         }
-
-        val ranked = scores.sortedBy { it.distance }
-        val best = ranked.first()
-        val secondDistance = ranked.getOrNull(1)?.distance ?: Double.POSITIVE_INFINITY
-        val margin = secondDistance - best.distance
-
-        // Reject sounds that are outside the natural variability of every enrolled
-        // example for the closest contact. A valid nearest contact is still selected.
-        // Require the query to be clearly closer to a saved contact than to
-        // the recorded non-contact examples. The 15% gap is a conservative
-        // initial margin; it must be validated with the real speaker's audios.
-        if (best.distance > best.rejectionLimit ||
-            negativeDistance <= best.distance * 1.15
-        ) {
-            return ContactDecision(
-                status = "unknown_sound",
-                bestDistance = best.distance,
-                margin = margin,
-                bestCandidate = best.contact,
-                negativeDistance = negativeDistance,
-                rejectionLimit = best.rejectionLimit
-            )
-        }
-
-        return ContactDecision(
-            contact = best.contact,
-            status = "match",
-            bestDistance = best.distance,
-            margin = margin,
-            bestCandidate = best.contact,
-            negativeDistance = negativeDistance,
-            rejectionLimit = best.rejectionLimit
-        )
+        return ContactDecision(contact = best.contact, status = "match")
     }
 
     private fun median(values: List<Double>): Double {
@@ -198,32 +122,11 @@ internal object LocalVoiceMatcher {
         }
     }
 
-    /** Returns yes, no or unclear after comparing the reply with locally enrolled examples. */
-    fun classifyYesNo(audioFile: File, responses: VoiceResponses): String {
-        if (responses.yesPaths.size < 2 || responses.noPaths.size < 2) return "unclear"
-
-        val query = getFeatures(audioFile) ?: return "unclear"
-        val yes = scoreAgainst(query, responses.yesPaths) ?: return "unclear"
-        val no = scoreAgainst(query, responses.noPaths) ?: return "unclear"
-        val difference = abs(yes - no)
-
-        if (min(yes, no) > MAX_DISTANCE || difference < MIN_MARGIN) return "unclear"
-        return if (yes < no) "yes" else "no"
-    }
-
     /** Removes a temporary recording from the in-memory feature cache. */
     fun forget(audioFile: File) {
         synchronized(cache) {
             cache.remove(audioFile.absolutePath)
         }
-    }
-
-    private fun scoreAgainst(query: Array<FloatArray>, paths: List<String>): Double? {
-        val distances = paths.distinct().mapNotNull { path ->
-            getFeatures(File(path))?.let { reference -> dtwDistance(query, reference) }
-        }.filter { it.isFinite() }.sorted()
-
-        return if (distances.size < 2) null else averageBest(distances)
     }
 
     private fun averageBest(
