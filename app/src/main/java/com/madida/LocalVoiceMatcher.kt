@@ -69,13 +69,15 @@ internal object LocalVoiceMatcher {
                 .distinct()
                 .map(::File)
                 .mapNotNull(::getFeatures)
-            if (references.size < 3) return ContactDecision(status = "need_calibration")
+            // An incomplete or unavailable contact must not block recognition
+            // for contacts that already have three valid pronunciation examples.
+            if (references.size < 3) continue
 
             val queryDistances = references
                 .map { reference -> dtwDistance(query, reference) }
                 .filter { it.isFinite() }
                 .sorted()
-            if (queryDistances.size < 3) return ContactDecision(status = "need_calibration")
+            if (queryDistances.size < 3) continue
 
             val genuineDistances = references.indices.mapNotNull { index ->
                 val otherDistances = references.indices
@@ -85,7 +87,7 @@ internal object LocalVoiceMatcher {
                     .sorted()
                 if (otherDistances.size < 2) null else averageBest(otherDistances)
             }.filter { it.isFinite() }
-            if (genuineDistances.size < 3) return ContactDecision(status = "need_calibration")
+            if (genuineDistances.size < 3) continue
 
             val center = median(genuineDistances)
             val deviations = genuineDistances.map { abs(it - center) }
@@ -102,6 +104,7 @@ internal object LocalVoiceMatcher {
             )
         }
 
+        // No contact had enough valid examples to be compared.
         val best = scores.minByOrNull { it.distance }
             ?: return ContactDecision(status = "need_calibration")
         if (best.distance > best.rejectionLimit) {
