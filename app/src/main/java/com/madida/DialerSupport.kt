@@ -1,6 +1,7 @@
 package com.madida
 
 import android.app.Notification
+import android.content.BroadcastReceiver
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -8,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
 import android.net.Uri
+import android.graphics.BitmapFactory
 import android.os.Build
 import android.telecom.Call
 import android.telecom.CallAudioState
@@ -240,8 +242,31 @@ internal object CallNotificationController {
             .setContentText(if (incoming) "Appel entrant" else "Appel en cours")
             .setPriority(Notification.PRIORITY_MAX)
 
+        val photoPath = state?.photoPath
+        if (!photoPath.isNullOrBlank()) {
+            try {
+                BitmapFactory.decodeFile(photoPath)?.let { builder.setLargeIcon(it) }
+            } catch (_: Exception) { }
+        }
+
         if (incoming) {
             builder.setFullScreenIntent(pendingIntent, true)
+            builder.addAction(
+                R.drawable.ic_call_notification,
+                "Refuser",
+                actionPendingIntent(context, CallActionReceiver.ACTION_REJECT, 6403)
+            )
+            builder.addAction(
+                R.drawable.ic_call_notification,
+                "Répondre",
+                actionPendingIntent(context, CallActionReceiver.ACTION_ANSWER, 6402)
+            )
+        } else {
+            builder.addAction(
+                R.drawable.ic_call_notification,
+                "Raccrocher",
+                actionPendingIntent(context, CallActionReceiver.ACTION_HANG_UP, 6404)
+            )
         }
 
         try {
@@ -252,10 +277,37 @@ internal object CallNotificationController {
         }
     }
 
+    private fun actionPendingIntent(context: Context, action: String, requestCode: Int): PendingIntent {
+        val intent = Intent(context, CallActionReceiver::class.java).setAction(action)
+        return PendingIntent.getBroadcast(
+            context,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
     fun cancel(context: Context) {
         try {
             (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
                 .cancel(NOTIFICATION_ID)
         } catch (_: Exception) { }
+    }
+}
+
+
+class CallActionReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        when (intent.action) {
+            ACTION_ANSWER -> CallController.answer()
+            ACTION_REJECT -> CallController.reject()
+            ACTION_HANG_UP -> CallController.disconnect()
+        }
+    }
+
+    companion object {
+        const val ACTION_ANSWER = "com.madida.action.ANSWER_CALL"
+        const val ACTION_REJECT = "com.madida.action.REJECT_CALL"
+        const val ACTION_HANG_UP = "com.madida.action.HANG_UP_CALL"
     }
 }
