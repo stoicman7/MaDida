@@ -7,4 +7,14 @@
         <item name="android:navigationBarColor">#F5F7FA</item>
         <item name="android:windowLightNavigationBar">true</item>
     </style>
+
+    <style name="CallTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:statusBarColor">#07172D</item>
+        <item name="android:navigationBarColor">#07172D</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowBackground">#07172D</item>
+    </style>
 </resources>
