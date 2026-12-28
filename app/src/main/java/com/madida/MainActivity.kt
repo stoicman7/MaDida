@@ -429,28 +429,6 @@ class MainActivity : ComponentActivity() {
         status = "Contact ajouté."
     }
 
-    /**
-     * Recognition can run as long as at least one contact has three usable
-     * saved examples. Other contacts may be enrolled later without blocking
-     * callers who are already configured.
-     */
-    private fun hasAtLeastOneEnrolledContact(): Boolean {
-        return contacts.any { contact ->
-            contact.samplePaths
-                .asSequence()
-                .filter { it.isNotBlank() }
-                .distinct()
-                .count { path ->
-                    try {
-                        val sample = File(path)
-                        sample.isFile && sample.length() >= 1000L
-                    } catch (_: Exception) {
-                        false
-                    }
-                } >= 3
-        }
-    }
-
     private fun startRecording(task: RecordingTask) {
         if (isRecording) return
         if (task == RecordingTask.CALL_NAME) retryNeeded = false
@@ -458,11 +436,6 @@ class MainActivity : ComponentActivity() {
         if (task == RecordingTask.CALL_NAME || task == RecordingTask.TEST_NAME) {
             if (contacts.isEmpty()) {
                 status = "Ajoutez un contact."
-                screen = AppScreen.SETUP
-                return
-            }
-            if (!hasAtLeastOneEnrolledContact()) {
-                status = "Enregistrez trois prononciations pour au moins un contact."
                 screen = AppScreen.SETUP
                 return
             }
