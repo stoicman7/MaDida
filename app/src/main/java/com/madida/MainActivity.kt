@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.VolumeUp
@@ -102,6 +103,7 @@ class MainActivity : ComponentActivity() {
     private var recordingTask by mutableStateOf(RecordingTask.NONE)
     private var selectedContactId by mutableStateOf("")
     private var matchedContact by mutableStateOf<FamilyContact?>(null)
+    private var retryNeeded by mutableStateOf(false)
 
     private var pendingPermissionAction: (() -> Unit)? = null
     private var pendingPermissionFallback: (() -> Unit)? = null
@@ -155,11 +157,13 @@ class MainActivity : ComponentActivity() {
                             contacts = contacts,
                             recording = isRecording,
                             matchedContact = matchedContact,
+                            retryNeeded = retryNeeded,
                             status = status,
                             onMainAction = {
                                 if (isRecording && recordingTask == RecordingTask.CALL_NAME) {
                                     stopCurrentRecording()
                                 } else if (!isRecording && matchedContact == null) {
+                                    retryNeeded = false
                                     startRecording(RecordingTask.CALL_NAME)
                                 }
                             },
@@ -170,17 +174,22 @@ class MainActivity : ComponentActivity() {
                             onNo = {
                                 player.stop()
                                 matchedContact = null
+                                retryNeeded = false
                                 status = "Prête"
                             },
                             onPlayContactName = { contact ->
                                 contact.samplePaths.lastOrNull()?.let { playAudioSample(it) }
                             },
                             onChooseContact = { contact ->
+                                retryNeeded = false
                                 matchedContact = contact
                                 status = "Vérifiez la personne avant l'appel."
                             },
                             onOpenSetup = {
-                                if (!isRecording) screen = AppScreen.SETUP
+                                if (!isRecording) {
+                                    retryNeeded = false
+                                    screen = AppScreen.SETUP
+                                }
                             }
                         )
                     } else {
@@ -421,6 +430,7 @@ class MainActivity : ComponentActivity() {
 
     private fun startRecording(task: RecordingTask) {
         if (isRecording) return
+        if (task == RecordingTask.CALL_NAME) retryNeeded = false
 
         if (task == RecordingTask.CALL_NAME || task == RecordingTask.TEST_NAME) {
             if (contacts.isEmpty()) {
@@ -457,7 +467,12 @@ class MainActivity : ComponentActivity() {
                         try { recorder.stop() } catch (_: Exception) { }
                         isRecording = false
                         recordingTask = RecordingTask.NONE
-                        status = "Erreur microphone : $message"
+                        if (task == RecordingTask.CALL_NAME) {
+                            retryNeeded = true
+                            status = "Prête"
+                        } else {
+                            status = "Erreur microphone : $message"
+                        }
                     }
                 }
             }
@@ -490,8 +505,13 @@ class MainActivity : ComponentActivity() {
 
         if (file == null || !file.exists() || file.length() < 1000) {
             file?.delete()
-            status = stopError?.let { "Erreur d'enregistrement : $it" }
-                ?: "Enregistrement trop court. Réessayez."
+            if (task == RecordingTask.CALL_NAME) {
+                retryNeeded = true
+                status = "Prête"
+            } else {
+                status = stopError?.let { "Erreur d'enregistrement : $it" }
+                    ?: "Enregistrement trop court. Réessayez."
+            }
             return
         }
 
@@ -524,20 +544,24 @@ class MainActivity : ComponentActivity() {
                 }
                 val contact = decision.contact
                 if (decision.status == "match" && contact != null) {
+                    retryNeeded = false
                     matchedContact = contact
                     status = "Contact reconnu."
                 } else {
                     matchedContact = null
+                    retryNeeded = decision.status == "unknown_sound" ||
+                        decision.status == "audio_invalid"
                     status = when (decision.status) {
                         "need_enrollment" -> "Ajoutez un contact."
                         "need_calibration" -> "Enregistrez trois prononciations par contact."
-                        "unknown_sound" -> "Aucun contact reconnu. Réessayez."
+                        "unknown_sound", "audio_invalid" -> "Prête"
                         else -> "Reconnaissance impossible. Réessayez."
                     }
                 }
             } catch (_: Exception) {
                 matchedContact = null
-                status = "Erreur de reconnaissance. Réessayez."
+                retryNeeded = true
+                status = "Prête"
             } finally {
                 LocalVoiceMatcher.forget(file)
                 file.delete()
@@ -600,12 +624,18 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         if (::recorder.isInitialized && isRecording) {
+            val interruptedTask = recordingTask
             try {
                 recorder.stop()?.let { it.delete() }
             } catch (_: Exception) { }
             isRecording = false
             recordingTask = RecordingTask.NONE
-            status = "Enregistrement interrompu lorsque l'application a été quittée. Vous pouvez recommencer."
+            if (interruptedTask == RecordingTask.CALL_NAME) {
+                retryNeeded = true
+                status = "Prête"
+            } else {
+                status = "Enregistrement interrompu lorsque l'application a été quittée. Vous pouvez recommencer."
+            }
         }
         super.onPause()
     }
@@ -626,6 +656,7 @@ private fun HomeScreen(
     status: String,
     recording: Boolean,
     matchedContact: FamilyContact?,
+    retryNeeded: Boolean,
     onMainAction: () -> Unit,
     onYes: () -> Unit,
     onNo: () -> Unit,
@@ -693,17 +724,31 @@ private fun HomeScreen(
                         )
                     }
                     Spacer(Modifier.height(18.dp))
-                    Surface(
-                        color = if (recording) PaleGreen else PaleBlue,
-                        shape = RoundedCornerShape(50.dp)
-                    ) {
-                        Text(
-                            if (recording) "ENREGISTREMENT EN COURS" else "TOUCHER POUR PARLER",
-                            color = activeColor,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 11.dp)
-                        )
+                    if (retryNeeded && !recording) {
+                        Surface(
+                            color = Color(0xFFFFF0E5),
+                            shape = CircleShape
+                        ) {
+                            Icon(
+                                Icons.Default.Refresh,
+                                contentDescription = "Réessayer",
+                                tint = Color(0xFFB85C28),
+                                modifier = Modifier.padding(13.dp).size(32.dp)
+                            )
+                        }
+                    } else {
+                        Surface(
+                            color = if (recording) PaleGreen else PaleBlue,
+                            shape = RoundedCornerShape(50.dp)
+                        ) {
+                            Text(
+                                if (recording) "ENREGISTREMENT EN COURS" else "TOUCHER POUR PARLER",
+                                color = activeColor,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 11.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -835,7 +880,7 @@ private fun HomeScreen(
             }
         }
 
-        if (status.isNotBlank() && status != "Prête") {
+        if (!retryNeeded && status.isNotBlank() && status != "Prête") {
             item {
                 Text(
                     status,

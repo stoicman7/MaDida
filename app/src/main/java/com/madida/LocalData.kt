@@ -4,6 +4,7 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaPlayer
 import android.media.MediaRecorder
+import android.media.audiofx.NoiseSuppressor
 import com.google.gson.Gson
 import com.google.gson.JsonParser
 import com.google.gson.reflect.TypeToken
@@ -136,6 +137,7 @@ internal class SimpleAudioRecorder {
     }
 
     private var audioRecord: AudioRecord? = null
+    private var noiseSuppressor: NoiseSuppressor? = null
     private var recordingThread: Thread? = null
     private var currentFile: File? = null
     private var failureListener: ((String) -> Unit)? = null
@@ -162,18 +164,31 @@ internal class SimpleAudioRecorder {
         var recorder: AudioRecord? = null
 
         try {
-            recorder = AudioRecord(
-                MediaRecorder.AudioSource.MIC,
+            val speechRecorder = AudioRecord(
+                MediaRecorder.AudioSource.VOICE_RECOGNITION,
                 SAMPLE_RATE,
                 CHANNEL_CONFIG,
                 AUDIO_FORMAT,
                 bufferSize
             )
+            recorder = if (speechRecorder.state == AudioRecord.STATE_INITIALIZED) {
+                speechRecorder
+            } else {
+                try { speechRecorder.release() } catch (_: Exception) { }
+                AudioRecord(
+                    MediaRecorder.AudioSource.MIC,
+                    SAMPLE_RATE,
+                    CHANNEL_CONFIG,
+                    AUDIO_FORMAT,
+                    bufferSize
+                )
+            }
 
             if (recorder.state != AudioRecord.STATE_INITIALIZED) {
                 throw IllegalStateException("Impossible d'initialiser le microphone.")
             }
 
+            attachNoiseSuppressor(recorder)
             recorder.startRecording()
             if (recorder.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
                 throw IllegalStateException("Le microphone n'a pas démarré correctement.")
@@ -220,6 +235,7 @@ internal class SimpleAudioRecorder {
                     if (it.recordingState == AudioRecord.RECORDSTATE_RECORDING) it.stop()
                 }
             } catch (_: Exception) { }
+            releaseNoiseSuppressor()
             try { recorder?.release() } catch (_: Exception) { }
 
             audioRecord = null
@@ -233,6 +249,28 @@ internal class SimpleAudioRecorder {
                 e
             )
         }
+    }
+
+    /**
+     * Platform noise suppression can reduce non-stationary background sound,
+     * including other people's conversations. It is optional and device-specific.
+     */
+    private fun attachNoiseSuppressor(activeRecorder: AudioRecord) {
+        try {
+            if (NoiseSuppressor.isAvailable()) {
+                noiseSuppressor = NoiseSuppressor.create(activeRecorder.audioSessionId)?.also {
+                    it.setEnabled(true)
+                }
+            }
+        } catch (_: Exception) {
+            try { noiseSuppressor?.release() } catch (_: Exception) { }
+            noiseSuppressor = null
+        }
+    }
+
+    private fun releaseNoiseSuppressor() {
+        try { noiseSuppressor?.release() } catch (_: Exception) { }
+        noiseSuppressor = null
     }
 
     private fun reportRecordingFailure(message: String) {
@@ -260,6 +298,7 @@ internal class SimpleAudioRecorder {
             Thread.currentThread().interrupt()
         }
 
+        releaseNoiseSuppressor()
         try { activeRecorder?.release() } catch (_: Exception) { }
 
         if (thread?.isAlive == true) {
