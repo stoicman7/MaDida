@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.AddAPhoto
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -675,26 +676,16 @@ private fun HomeScreen(
                     onClick = onOpenSetup,
                     enabled = !recording,
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(64.dp)
                         .background(Color.White, CircleShape)
-                        .border(1.dp, OutlineColor, CircleShape)
+                        .border(2.dp, OutlineColor, CircleShape)
                 ) {
-                    Icon(Icons.Default.Settings, contentDescription = "Réglages", tint = BrandBlue, modifier = Modifier.size(23.dp))
+                    Icon(Icons.Default.Settings, contentDescription = "Réglages", tint = BrandBlue, modifier = Modifier.size(36.dp))
                 }
             }
         }
 
         if (matchedContact == null) {
-            item {
-                Text(
-                    "Qui voulez-vous appeler ?",
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center,
-                    color = DarkText,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
             item {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -703,7 +694,7 @@ private fun HomeScreen(
                     Spacer(Modifier.height(4.dp))
                     Box(
                         modifier = Modifier
-                            .size(184.dp)
+                            .size(200.dp)
                             .shadow(18.dp, CircleShape)
                             .background(
                                 Brush.linearGradient(
@@ -720,7 +711,7 @@ private fun HomeScreen(
                             if (recording) Icons.Default.Stop else Icons.Default.Mic,
                             contentDescription = if (recording) "Arrêter" else "Parler",
                             tint = Color.White,
-                            modifier = Modifier.size(78.dp)
+                            modifier = Modifier.size(94.dp)
                         )
                     }
                     Spacer(Modifier.height(18.dp))
@@ -733,44 +724,9 @@ private fun HomeScreen(
                                 Icons.Default.Refresh,
                                 contentDescription = "Réessayer",
                                 tint = Color(0xFFB85C28),
-                                modifier = Modifier.padding(13.dp).size(32.dp)
+                                modifier = Modifier.padding(14.dp).size(46.dp)
                             )
                         }
-                    } else {
-                        Surface(
-                            color = if (recording) PaleGreen else PaleBlue,
-                            shape = RoundedCornerShape(50.dp)
-                        ) {
-                            Text(
-                                if (recording) "ENREGISTREMENT EN COURS" else "TOUCHER POUR PARLER",
-                                color = activeColor,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 11.dp)
-                            )
-                        }
-                    }
-                }
-            }
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Ou choisissez une photo", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = DarkText)
-                    Text("Faites défiler les personnes et touchez leur photo pour préparer l'appel.", fontSize = 13.sp, color = MutedText)
-                }
-            }
-            if (contacts.isEmpty()) {
-                item {
-                    Surface(
-                        color = Color.White,
-                        shape = RoundedCornerShape(20.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            "Ajoutez des contacts dans Réglages pour les retrouver ici.",
-                            color = MutedText,
-                            modifier = Modifier.padding(20.dp),
-                            textAlign = TextAlign.Center
-                        )
                     }
                 }
             }
@@ -783,35 +739,15 @@ private fun HomeScreen(
                     shape = RoundedCornerShape(24.dp),
                     elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                 ) {
-                    Column {
-                        ContactPhotoView(
-                            photoPath = contact.photoPath,
-                            initial = contact.displayName.take(1).uppercase(),
-                            modifier = Modifier.fillMaxWidth().height(210.dp),
-                            initialSize = 58
-                        )
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 15.dp),
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            Text(contact.displayName, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = DarkText)
-                            Text(contact.phoneNumber, fontSize = 15.sp, color = MutedText)
-                            Text("Toucher pour sélectionner", fontSize = 12.sp, color = BrandBlue, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
+                    ContactPhotoView(
+                        photoPath = contact.photoPath,
+                        initial = contact.displayName.take(1).uppercase(),
+                        modifier = Modifier.fillMaxWidth().height(250.dp),
+                        initialSize = 58
+                    )
                 }
             }
         } else {
-            item {
-                Text(
-                    "Confirmer l'appel",
-                    fontSize = 25.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = DarkText,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
             item {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = Color.White),
@@ -827,29 +763,19 @@ private fun HomeScreen(
                         ContactPhotoView(
                             photoPath = matchedContact.photoPath,
                             initial = matchedContact.displayName.take(1).uppercase(),
-                            modifier = Modifier.fillMaxWidth().height(250.dp),
+                            modifier = Modifier.fillMaxWidth().height(280.dp),
                             initialSize = 68
                         )
-                        Text(
-                            matchedContact.displayName,
-                            fontSize = 27.sp,
-                            fontWeight = FontWeight.Bold,
-                            textAlign = TextAlign.Center,
-                            color = DarkText
-                        )
-                        Text(matchedContact.phoneNumber, fontSize = 15.sp, color = MutedText)
                         Button(
                             onClick = { onPlayContactName(matchedContact) },
-                            modifier = Modifier.fillMaxWidth().height(54.dp),
+                            modifier = Modifier.fillMaxWidth().height(72.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = PaleBlue,
                                 contentColor = BrandBlue
                             ),
                             shape = RoundedCornerShape(16.dp)
                         ) {
-                            Icon(Icons.Default.VolumeUp, contentDescription = null, modifier = Modifier.size(22.dp))
-                            Spacer(Modifier.width(9.dp))
-                            Text("Écouter le nom", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                            Icon(Icons.Default.VolumeUp, contentDescription = "Écouter le nom", modifier = Modifier.size(42.dp))
                         }
                     }
                 }
@@ -858,39 +784,24 @@ private fun HomeScreen(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     Button(
                         onClick = onYes,
-                        modifier = Modifier.weight(1f).height(66.dp),
+                        modifier = Modifier.weight(1f).height(88.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = RecordingGreen),
                         shape = RoundedCornerShape(20.dp)
                     ) {
-                        Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(23.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("OUI", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                        Icon(Icons.Default.CheckCircle, contentDescription = "Appeler", modifier = Modifier.size(48.dp))
                     }
                     Button(
                         onClick = onNo,
-                        modifier = Modifier.weight(1f).height(66.dp),
+                        modifier = Modifier.weight(1f).height(88.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = DangerRed),
                         shape = RoundedCornerShape(20.dp)
                     ) {
-                        Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(23.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("NON", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                        Icon(Icons.Default.Close, contentDescription = "Annuler", modifier = Modifier.size(48.dp))
                     }
                 }
             }
         }
 
-        if (!retryNeeded && status.isNotBlank() && status != "Prête") {
-            item {
-                Text(
-                    status,
-                    fontSize = 14.sp,
-                    color = if (recording) RecordingGreen else MutedText,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
-                )
-            }
-        }
         item { Spacer(Modifier.height(18.dp)) }
     }
 }
@@ -916,11 +827,11 @@ private fun ContactPhotoView(
                 modifier = Modifier.fillMaxSize()
             )
         } else {
-            Text(
-                initial.ifBlank { "?" },
-                color = BrandBlue,
-                fontSize = initialSize.sp,
-                fontWeight = FontWeight.Bold
+            Icon(
+                Icons.Default.Person,
+                contentDescription = "Contact sans photo",
+                tint = BrandBlue,
+                modifier = Modifier.size((initialSize + 24).dp)
             )
         }
     }
@@ -992,9 +903,9 @@ private fun SetupScreen(
                 IconButton(
                     onClick = onBack,
                     enabled = !recording,
-                    modifier = Modifier.background(Color.White, CircleShape)
+                    modifier = Modifier.size(58.dp).background(Color.White, CircleShape)
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Retour", tint = BrandBlue)
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Retour", tint = BrandBlue, modifier = Modifier.size(32.dp))
                 }
             }
         }
@@ -1068,7 +979,7 @@ private fun SetupScreen(
                         ),
                         border = androidx.compose.foundation.BorderStroke(1.dp, BrandBlue.copy(alpha = 0.22f))
                     ) {
-                        Icon(Icons.Default.AddAPhoto, contentDescription = null, modifier = Modifier.size(21.dp))
+                        Icon(Icons.Default.AddAPhoto, contentDescription = null, modifier = Modifier.size(28.dp))
                         Spacer(Modifier.width(9.dp))
                         Text(
                             if (newContactPhotoPath == null) "Ajouter une photo (facultatif)" else "Changer la photo",
