@@ -36,6 +36,9 @@ import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -137,10 +140,17 @@ class MainActivity : ComponentActivity() {
                                     startRecording(RecordingTask.CALL_NAME)
                                 }
                             },
-                            onYes = { matchedContact?.let { callContact(it) } },
+                            onYes = {
+                                player.stop()
+                                matchedContact?.let { callContact(it) }
+                            },
                             onNo = {
+                                player.stop()
                                 matchedContact = null
                                 status = "Prête"
+                            },
+                            onPlayContactName = { contact ->
+                                contact.samplePaths.lastOrNull()?.let { playAudioSample(it) }
                             },
                             onOpenSetup = {
                                 if (!isRecording) screen = AppScreen.SETUP
@@ -483,6 +493,7 @@ private fun HomeScreen(
     onMainAction: () -> Unit,
     onYes: () -> Unit,
     onNo: () -> Unit,
+    onPlayContactName: (FamilyContact) -> Unit,
     onOpenSetup: () -> Unit
 ) {
     val activeColor = if (recording) RecordingGreen else BrandBlue
@@ -587,6 +598,20 @@ private fun HomeScreen(
                         color = DarkText
                     )
                     Text(matchedContact.phoneNumber, fontSize = 14.sp, color = MutedText)
+                    Spacer(Modifier.height(20.dp))
+                    Button(
+                        onClick = { onPlayContactName(matchedContact) },
+                        modifier = Modifier.fillMaxWidth().height(54.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = PaleBlue,
+                            contentColor = BrandBlue
+                        ),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Icon(Icons.Default.VolumeUp, contentDescription = null, modifier = Modifier.size(22.dp))
+                        Spacer(Modifier.width(9.dp))
+                        Text("Écouter le nom", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                    }
                 }
             }
             Spacer(Modifier.height(26.dp))
@@ -753,6 +778,9 @@ private fun SetupScreen(
             }
         }
         items(contacts, key = { it.id }) { contact ->
+            var samplesExpanded by androidx.compose.runtime.remember(contact.id) {
+                mutableStateOf(false)
+            }
             val selected = selectedContactId == contact.id
             val recordingThisContact = recording &&
                 recordingTask == RecordingTask.ENROLLMENT &&
@@ -792,17 +820,42 @@ private fun SetupScreen(
                             Icon(Icons.Default.Delete, contentDescription = "Supprimer ${contact.displayName}", tint = DangerRed)
                         }
                     }
-                    contact.samplePaths.forEachIndexed { index, audioPath ->
-                        AudioSampleRow(
-                            label = "Prononciation ${index + 1}",
-                            onPlay = { onPlaySample(audioPath) },
-                            onDelete = {
-                                audioToDelete = PendingAudioDeletion("la prononciation ${index + 1} de ${contact.displayName}") {
-                                    onDeleteContactSample(contact.id, audioPath)
-                                }
-                            },
-                            enabled = !recording
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(PaleBlue, RoundedCornerShape(13.dp))
+                            .clickable(enabled = !recording) {
+                                samplesExpanded = !samplesExpanded
+                            }
+                            .padding(horizontal = 13.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            "Prononciations (${contact.samplePaths.size})",
+                            color = BrandBlue,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold
                         )
+                        Icon(
+                            if (samplesExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            contentDescription = if (samplesExpanded) "Masquer les prononciations" else "Afficher les prononciations",
+                            tint = BrandBlue
+                        )
+                    }
+                    if (samplesExpanded) {
+                        contact.samplePaths.forEachIndexed { index, audioPath ->
+                            AudioSampleRow(
+                                label = "Prononciation ${index + 1}",
+                                onPlay = { onPlaySample(audioPath) },
+                                onDelete = {
+                                    audioToDelete = PendingAudioDeletion("la prononciation ${index + 1} de ${contact.displayName}") {
+                                        onDeleteContactSample(contact.id, audioPath)
+                                    }
+                                },
+                                enabled = !recording
+                            )
+                        }
                     }
                     Button(
                         onClick = {
