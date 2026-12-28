@@ -106,14 +106,19 @@ class MainActivity : ComponentActivity() {
     private var pendingPermissionAction: (() -> Unit)? = null
     private var pendingPermissionFallback: (() -> Unit)? = null
     private var photoPickerContactId: String? = null
+    private var pickingNewContactPhoto = false
+    private var newContactPhotoPath by mutableStateOf<String?>(null)
 
     private val photoPicker = registerForActivityResult(
         ActivityResultContracts.GetContent()
     ) { uri ->
         val contactId = photoPickerContactId
+        val isNewContactPhoto = pickingNewContactPhoto
         photoPickerContactId = null
-        if (uri != null && contactId != null) {
-            saveContactPhoto(contactId, uri)
+        pickingNewContactPhoto = false
+        if (uri != null) {
+            if (isNewContactPhoto) saveNewContactDraftPhoto(uri)
+            else if (contactId != null) saveContactPhoto(contactId, uri)
         }
     }
     private val permissionLauncher = registerForActivityResult(
@@ -187,9 +192,23 @@ class MainActivity : ComponentActivity() {
                             status = status,
                             onBack = { if (!isRecording) screen = AppScreen.HOME },
                             onPlaySample = { playAudioSample(it) },
-                            onAddContact = { name, phone -> addContact(name, phone) },
+                            onAddContact = { name, phone -> addContact(name, phone, newContactPhotoPath) },
+                            newContactPhotoPath = newContactPhotoPath,
+                            onChooseNewContactPhoto = {
+                                if (!isRecording) {
+                                    photoPickerContactId = null
+                                    pickingNewContactPhoto = true
+                                    photoPicker.launch("image/*")
+                                }
+                            },
+                            onRemoveNewContactPhoto = {
+                                newContactPhotoPath?.let { deleteContactPhotoFile(it) }
+                                newContactPhotoPath = null
+                                status = "Photo retirée du nouveau contact."
+                            },
                             onChoosePhoto = { contactId ->
                                 if (!isRecording) {
+                                    pickingNewContactPhoto = false
                                     photoPickerContactId = contactId
                                     photoPicker.launch("image/*")
                                 }
@@ -297,6 +316,33 @@ class MainActivity : ComponentActivity() {
         deleteRecordingFile(file)
     }
 
+    private fun saveNewContactDraftPhoto(uri: Uri) {
+        val directory = File(filesDir, "contact_photos").apply { mkdirs() }
+        val destination = File(directory, "new_contact_${System.currentTimeMillis()}.image")
+        try {
+            val input = contentResolver.openInputStream(uri)
+                ?: throw IllegalStateException("Image inaccessible.")
+            input.use { source ->
+                destination.outputStream().use { target -> source.copyTo(target) }
+            }
+            if (destination.length() == 0L || destination.length() > 20L * 1024L * 1024L) {
+                throw IllegalStateException("La photo doit faire moins de 20 Mo.")
+            }
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(destination.absolutePath, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                throw IllegalStateException("Ce fichier n'est pas une image valide.")
+            }
+            newContactPhotoPath?.let { deleteContactPhotoFile(it) }
+            newContactPhotoPath = destination.absolutePath
+            status = "Photo prête pour le nouveau contact."
+        } catch (e: Exception) {
+            destination.delete()
+            status = e.localizedMessage?.takeIf { it.isNotBlank() }
+                ?: "Impossible d'ajouter cette photo."
+        }
+    }
+
     private fun saveContactPhoto(contactId: String, uri: Uri) {
         if (isRecording) return
         val contact = contacts.firstOrNull { it.id == contactId } ?: run {
@@ -353,7 +399,7 @@ class MainActivity : ComponentActivity() {
         } catch (_: Exception) { }
     }
 
-    private fun addContact(name: String, phone: String) {
+    private fun addContact(name: String, phone: String, photoPath: String? = null) {
         val cleanName = name.trim()
         val cleanPhone = phone.trim()
         if (cleanName.isBlank() || cleanPhone.isBlank()) {
@@ -363,9 +409,11 @@ class MainActivity : ComponentActivity() {
         val contact = FamilyContact(
             id = UUID.randomUUID().toString(),
             displayName = cleanName,
-            phoneNumber = cleanPhone
+            phoneNumber = cleanPhone,
+            photoPath = photoPath
         )
         store.saveContacts(contacts + contact)
+        newContactPhotoPath = null
         contacts = store.loadContacts()
         selectedContactId = contact.id
         status = "Contact ajouté."
@@ -868,6 +916,9 @@ private fun SetupScreen(
     onBack: () -> Unit,
     onPlaySample: (String) -> Unit,
     onAddContact: (String, String) -> Unit,
+    newContactPhotoPath: String?,
+    onChooseNewContactPhoto: () -> Unit,
+    onRemoveNewContactPhoto: () -> Unit,
     onChoosePhoto: (String) -> Unit,
     onRemovePhoto: (String) -> Unit,
     onSelectContact: (String) -> Unit,
@@ -940,6 +991,46 @@ private fun SetupScreen(
                         singleLine = true,
                         shape = RoundedCornerShape(16.dp)
                     )
+                    if (newContactPhotoPath != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            ContactPhotoView(
+                                photoPath = newContactPhotoPath,
+                                initial = name.trim().take(1).uppercase(),
+                                modifier = Modifier.size(76.dp),
+                                initialSize = 28
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text("Photo sélectionnée", color = RecordingGreen, fontWeight = FontWeight.SemiBold)
+                                Text("Elle sera ajoutée au contact.", color = MutedText, fontSize = 12.sp)
+                            }
+                            TextButton(onClick = onRemoveNewContactPhoto) {
+                                Text("Retirer", color = DangerRed)
+                            }
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = onChooseNewContactPhoto,
+                        modifier = Modifier.fillMaxWidth().height(54.dp),
+                        enabled = !recording,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = PaleBlue,
+                            contentColor = BrandBlue
+                        ),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, BrandBlue.copy(alpha = 0.22f))
+                    ) {
+                        Icon(Icons.Default.AddAPhoto, contentDescription = null, modifier = Modifier.size(21.dp))
+                        Spacer(Modifier.width(9.dp))
+                        Text(
+                            if (newContactPhotoPath == null) "Ajouter une photo (facultatif)" else "Changer la photo",
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 15.sp
+                        )
+                    }
                     Button(
                         onClick = {
                             onAddContact(name, phone)
