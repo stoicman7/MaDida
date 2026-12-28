@@ -3,6 +3,10 @@ package com.madida
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.app.role.RoleManager
+import android.os.Build
+import android.os.Bundle
+import android.telecom.TelecomManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -37,6 +41,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -105,6 +110,7 @@ class MainActivity : ComponentActivity() {
     private var selectedContactId by mutableStateOf("")
     private var matchedContact by mutableStateOf<FamilyContact?>(null)
     private var retryNeeded by mutableStateOf(false)
+    private var isDefaultDialer by mutableStateOf(false)
 
     private var pendingPermissionAction: (() -> Unit)? = null
     private var pendingPermissionFallback: (() -> Unit)? = null
@@ -124,6 +130,20 @@ class MainActivity : ComponentActivity() {
             else if (contactId != null) saveContactPhoto(contactId, uri)
         }
     }
+    private val defaultDialerLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        refreshDefaultDialerStatus()
+        if (isDefaultDialer && Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermissionLauncher.launch("android.permission.POST_NOTIFICATIONS")
+        }
+    }
+    private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { result ->
@@ -147,6 +167,7 @@ class MainActivity : ComponentActivity() {
         recorder = SimpleAudioRecorder()
         player = PromptPlayer()
         refreshData()
+        refreshDefaultDialerStatus()
         setContent {
             MaterialTheme {
                 Surface(
@@ -160,6 +181,8 @@ class MainActivity : ComponentActivity() {
                             matchedContact = matchedContact,
                             retryNeeded = retryNeeded,
                             status = status,
+                            isDefaultDialer = isDefaultDialer,
+                            onRequestDefaultDialer = { requestDefaultDialer() },
                             onMainAction = {
                                 if (isRecording && recordingTask == RecordingTask.CALL_NAME) {
                                     stopCurrentRecording()
@@ -240,6 +263,48 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private fun refreshDefaultDialerStatus() {
+        isDefaultDialer = try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_DIALER) == true
+            } else {
+                val telecom = getSystemService(TELECOM_SERVICE) as TelecomManager
+                telecom.defaultDialerPackage == packageName
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun requestDefaultDialer() {
+        if (isRecording) return
+        refreshDefaultDialerStatus()
+        if (isDefaultDialer) return
+
+        try {
+            val request = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val roleManager = getSystemService(RoleManager::class.java)
+                if (roleManager == null || !roleManager.isRoleAvailable(RoleManager.ROLE_DIALER)) {
+                    status = "Ce téléphone ne permet pas de changer l'application Téléphone."
+                    return
+                }
+                roleManager.createRequestRoleIntent(RoleManager.ROLE_DIALER)
+            } else {
+                Intent(TelecomManager.ACTION_CHANGE_DEFAULT_DIALER).apply {
+                    putExtra(TelecomManager.EXTRA_CHANGE_DEFAULT_DIALER_PACKAGE_NAME, packageName)
+                }
+            }
+            defaultDialerLauncher.launch(request)
+        } catch (e: Exception) {
+            status = "Impossible d'ouvrir le choix de l'application Téléphone."
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::store.isInitialized) refreshDefaultDialerStatus()
     }
 
     private fun refreshData() {
@@ -604,12 +669,29 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun isDefaultDialerNow(): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_DIALER) == true
+            } else {
+                (getSystemService(TELECOM_SERVICE) as TelecomManager).defaultDialerPackage == packageName
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     private fun launchPhoneCall(contact: FamilyContact, direct: Boolean) {
         try {
             val action = if (direct) Intent.ACTION_CALL else Intent.ACTION_DIAL
             val cleanNumber = contact.phoneNumber.trim().replace(" ", "").replace("-", "")
-            val intent = Intent(action, Uri.fromParts("tel", cleanNumber, null))
-            startActivity(intent)
+            val address = Uri.fromParts("tel", cleanNumber, null)
+            if (direct && isDefaultDialerNow()) {
+                val telecom = getSystemService(TELECOM_SERVICE) as TelecomManager
+                telecom.placeCall(address, Bundle())
+            } else {
+                startActivity(Intent(action, address))
+            }
             status = if (direct) "Appel lancé vers ${contact.displayName}." else "Composeur téléphonique ouvert pour ${contact.displayName}."
             matchedContact = null
         } catch (e: Exception) {
@@ -656,6 +738,8 @@ private fun HomeScreen(
     contacts: List<FamilyContact>,
     status: String,
     recording: Boolean,
+    isDefaultDialer: Boolean,
+    onRequestDefaultDialer: () -> Unit,
     matchedContact: FamilyContact?,
     retryNeeded: Boolean,
     onMainAction: () -> Unit,
@@ -671,7 +755,27 @@ private fun HomeScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(
+                    onClick = onRequestDefaultDialer,
+                    enabled = !recording,
+                    modifier = Modifier
+                        .size(64.dp)
+                        .background(if (isDefaultDialer) PaleGreen else Color.White, CircleShape)
+                        .border(2.dp, if (isDefaultDialer) RecordingGreen else OutlineColor, CircleShape)
+                ) {
+                    Icon(
+                        Icons.Default.Phone,
+                        contentDescription = if (isDefaultDialer) "MaDida est l'application Téléphone" else "Définir MaDida comme application Téléphone",
+                        tint = if (isDefaultDialer) RecordingGreen else BrandBlue,
+                        modifier = Modifier.size(34.dp)
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
                 IconButton(
                     onClick = onOpenSetup,
                     enabled = !recording,
@@ -809,7 +913,7 @@ private fun HomeScreen(
 }
 
 @Composable
-private fun ContactPhotoView(
+internal fun ContactPhotoView(
     photoPath: String?,
     initial: String,
     modifier: Modifier = Modifier,
