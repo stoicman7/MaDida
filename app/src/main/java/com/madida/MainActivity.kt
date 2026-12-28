@@ -3,11 +3,14 @@ package com.madida
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.AddAPhoto
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Mic
@@ -61,6 +65,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -99,6 +105,17 @@ class MainActivity : ComponentActivity() {
 
     private var pendingPermissionAction: (() -> Unit)? = null
     private var pendingPermissionFallback: (() -> Unit)? = null
+    private var photoPickerContactId: String? = null
+
+    private val photoPicker = registerForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        val contactId = photoPickerContactId
+        photoPickerContactId = null
+        if (uri != null && contactId != null) {
+            saveContactPhoto(contactId, uri)
+        }
+    }
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { result ->
@@ -130,6 +147,7 @@ class MainActivity : ComponentActivity() {
                 ) {
                     if (screen == AppScreen.HOME) {
                         HomeScreen(
+                            contacts = contacts,
                             recording = isRecording,
                             matchedContact = matchedContact,
                             status = status,
@@ -152,6 +170,10 @@ class MainActivity : ComponentActivity() {
                             onPlayContactName = { contact ->
                                 contact.samplePaths.lastOrNull()?.let { playAudioSample(it) }
                             },
+                            onChooseContact = { contact ->
+                                matchedContact = contact
+                                status = "Vérifiez la personne avant l'appel."
+                            },
                             onOpenSetup = {
                                 if (!isRecording) screen = AppScreen.SETUP
                             }
@@ -166,6 +188,13 @@ class MainActivity : ComponentActivity() {
                             onBack = { if (!isRecording) screen = AppScreen.HOME },
                             onPlaySample = { playAudioSample(it) },
                             onAddContact = { name, phone -> addContact(name, phone) },
+                            onChoosePhoto = { contactId ->
+                                if (!isRecording) {
+                                    photoPickerContactId = contactId
+                                    photoPicker.launch("image/*")
+                                }
+                            },
+                            onRemovePhoto = { contactId -> removeContactPhoto(contactId) },
                             onSelectContact = { selectedContactId = it },
                             onDeleteContact = { deleteContact(it) },
                             onDeleteContactSample = { contactId, audioPath ->
@@ -228,6 +257,8 @@ class MainActivity : ComponentActivity() {
             matchedContact = null
         }
 
+        contact.photoPath?.let { deleteContactPhotoFile(it) }
+
         contact.samplePaths.distinct().forEach { path ->
                 val audioFile = File(path)
                 LocalVoiceMatcher.forget(audioFile)
@@ -264,6 +295,62 @@ class MainActivity : ComponentActivity() {
         player.stop()
         LocalVoiceMatcher.forget(file)
         deleteRecordingFile(file)
+    }
+
+    private fun saveContactPhoto(contactId: String, uri: Uri) {
+        if (isRecording) return
+        val contact = contacts.firstOrNull { it.id == contactId } ?: run {
+            status = "Contact introuvable."
+            return
+        }
+        val directory = File(filesDir, "contact_photos").apply { mkdirs() }
+        val destination = File(directory, "${contactId}_${System.currentTimeMillis()}.image")
+        try {
+            val input = contentResolver.openInputStream(uri)
+                ?: throw IllegalStateException("Image inaccessible.")
+            input.use { source ->
+                destination.outputStream().use { target -> source.copyTo(target) }
+            }
+            if (destination.length() == 0L || destination.length() > 20L * 1024L * 1024L) {
+                throw IllegalStateException("La photo doit faire moins de 20 Mo.")
+            }
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(destination.absolutePath, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                throw IllegalStateException("Ce fichier n'est pas une image valide.")
+            }
+
+            val updated = contact.copy(photoPath = destination.absolutePath)
+            contacts = contacts.map { if (it.id == contactId) updated else it }
+            store.saveContacts(contacts)
+            contact.photoPath?.let { deleteContactPhotoFile(it) }
+            status = "Photo ajoutée pour ${contact.displayName}."
+        } catch (e: Exception) {
+            destination.delete()
+            status = e.localizedMessage?.takeIf { it.isNotBlank() }
+                ?: "Impossible d'ajouter cette photo."
+        }
+    }
+
+    private fun removeContactPhoto(contactId: String) {
+        if (isRecording) return
+        val contact = contacts.firstOrNull { it.id == contactId } ?: return
+        val oldPath = contact.photoPath ?: return
+        val updated = contact.copy(photoPath = null)
+        contacts = contacts.map { if (it.id == contactId) updated else it }
+        store.saveContacts(contacts)
+        deleteContactPhotoFile(oldPath)
+        status = "Photo supprimée pour ${contact.displayName}."
+    }
+
+    private fun deleteContactPhotoFile(path: String) {
+        try {
+            val photoDirectory = File(filesDir, "contact_photos").canonicalFile
+            val candidate = File(path).canonicalFile
+            if (candidate.parentFile == photoDirectory && candidate.isFile) {
+                candidate.delete()
+            }
+        } catch (_: Exception) { }
     }
 
     private fun addContact(name: String, phone: String) {
@@ -487,6 +574,7 @@ private enum class RecordingTask { NONE, CALL_NAME, TEST_NAME, ENROLLMENT }
 
 @Composable
 private fun HomeScreen(
+    contacts: List<FamilyContact>,
     status: String,
     recording: Boolean,
     matchedContact: FamilyContact?,
@@ -494,160 +582,278 @@ private fun HomeScreen(
     onYes: () -> Unit,
     onNo: () -> Unit,
     onPlayContactName: (FamilyContact) -> Unit,
+    onChooseContact: (FamilyContact) -> Unit,
     onOpenSetup: () -> Unit
 ) {
     val activeColor = if (recording) RecordingGreen else BrandBlue
-    Column(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            IconButton(
-                onClick = onOpenSetup,
-                enabled = !recording,
-                modifier = Modifier
-                    .size(48.dp)
-                    .background(Color.White, CircleShape)
-                    .border(1.dp, OutlineColor, CircleShape)
-            ) {
-                Icon(Icons.Default.Settings, contentDescription = "Réglages", tint = BrandBlue, modifier = Modifier.size(23.dp))
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                IconButton(
+                    onClick = onOpenSetup,
+                    enabled = !recording,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .background(Color.White, CircleShape)
+                        .border(1.dp, OutlineColor, CircleShape)
+                ) {
+                    Icon(Icons.Default.Settings, contentDescription = "Réglages", tint = BrandBlue, modifier = Modifier.size(23.dp))
+                }
             }
         }
 
-        Spacer(Modifier.weight(1f))
         if (matchedContact == null) {
-            Text(
-                "Qui voulez-vous appeler ?",
-                fontSize = 26.sp,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-                color = DarkText
-            )
-            Spacer(Modifier.height(34.dp))
-            Box(
-                modifier = Modifier
-                    .size(208.dp)
-                    .shadow(18.dp, CircleShape)
-                    .background(
-                        Brush.linearGradient(
-                            if (recording) listOf(Color(0xFF20A66A), Color(0xFF087447))
-                            else listOf(Color(0xFF285C7C), Color(0xFF12364F))
-                        ),
-                        CircleShape
-                    )
-                    .border(7.dp, Color.White.copy(alpha = 0.24f), CircleShape)
-                    .clickable(onClick = onMainAction),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    if (recording) Icons.Default.Stop else Icons.Default.Mic,
-                    contentDescription = if (recording) "Arrêter" else "Parler",
-                    tint = Color.White,
-                    modifier = Modifier.size(88.dp)
-                )
-            }
-            Spacer(Modifier.height(24.dp))
-            Surface(
-                color = if (recording) PaleGreen else PaleBlue,
-                shape = RoundedCornerShape(50.dp)
-            ) {
+            item {
                 Text(
-                    if (recording) "ENREGISTREMENT EN COURS" else "TOUCHER POUR PARLER",
-                    color = activeColor,
-                    fontSize = 13.sp,
+                    "Qui voulez-vous appeler ?",
+                    fontSize = 26.sp,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 11.dp)
+                    textAlign = TextAlign.Center,
+                    color = DarkText,
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
-        } else {
-            Text(
-                "Confirmer l'appel",
-                fontSize = 25.sp,
-                fontWeight = FontWeight.Bold,
-                color = DarkText,
-                textAlign = TextAlign.Center
-            )
-            Spacer(Modifier.height(28.dp))
-            Surface(
-                color = Color.White,
-                shape = RoundedCornerShape(28.dp),
-                shadowElevation = 8.dp,
-                modifier = Modifier.fillMaxWidth()
-            ) {
+            item {
                 Column(
-                    modifier = Modifier.padding(horizontal = 22.dp, vertical = 26.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
+                    Spacer(Modifier.height(4.dp))
                     Box(
-                        Modifier.size(92.dp).background(PaleBlue, CircleShape),
+                        modifier = Modifier
+                            .size(184.dp)
+                            .shadow(18.dp, CircleShape)
+                            .background(
+                                Brush.linearGradient(
+                                    if (recording) listOf(Color(0xFF20A66A), Color(0xFF087447))
+                                    else listOf(Color(0xFF285C7C), Color(0xFF12364F))
+                                ),
+                                CircleShape
+                            )
+                            .border(7.dp, Color.White.copy(alpha = 0.24f), CircleShape)
+                            .clickable(onClick = onMainAction),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            matchedContact.displayName.take(1).uppercase(),
-                            color = BrandBlue,
-                            fontSize = 38.sp,
-                            fontWeight = FontWeight.Bold
+                        Icon(
+                            if (recording) Icons.Default.Stop else Icons.Default.Mic,
+                            contentDescription = if (recording) "Arrêter" else "Parler",
+                            tint = Color.White,
+                            modifier = Modifier.size(78.dp)
                         )
                     }
-                    Spacer(Modifier.height(16.dp))
-                    Text(
-                        matchedContact.displayName,
-                        fontSize = 27.sp,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center,
-                        color = DarkText
-                    )
-                    Text(matchedContact.phoneNumber, fontSize = 14.sp, color = MutedText)
-                    Spacer(Modifier.height(20.dp))
-                    Button(
-                        onClick = { onPlayContactName(matchedContact) },
-                        modifier = Modifier.fillMaxWidth().height(54.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = PaleBlue,
-                            contentColor = BrandBlue
-                        ),
-                        shape = RoundedCornerShape(16.dp)
+                    Spacer(Modifier.height(18.dp))
+                    Surface(
+                        color = if (recording) PaleGreen else PaleBlue,
+                        shape = RoundedCornerShape(50.dp)
                     ) {
-                        Icon(Icons.Default.VolumeUp, contentDescription = null, modifier = Modifier.size(22.dp))
-                        Spacer(Modifier.width(9.dp))
-                        Text("Écouter le nom", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                        Text(
+                            if (recording) "ENREGISTREMENT EN COURS" else "TOUCHER POUR PARLER",
+                            color = activeColor,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 11.dp)
+                        )
                     }
                 }
             }
-            Spacer(Modifier.height(26.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Button(
-                    onClick = onYes,
-                    modifier = Modifier.weight(1f).height(66.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = RecordingGreen),
-                    shape = RoundedCornerShape(20.dp)
-                ) {
-                    Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(23.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("OUI", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Ou choisissez une photo", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = DarkText)
+                    Text("Faites défiler les personnes et touchez leur photo pour préparer l'appel.", fontSize = 13.sp, color = MutedText)
                 }
-                Button(
-                    onClick = onNo,
-                    modifier = Modifier.weight(1f).height(66.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = DangerRed),
-                    shape = RoundedCornerShape(20.dp)
+            }
+            if (contacts.isEmpty()) {
+                item {
+                    Surface(
+                        color = Color.White,
+                        shape = RoundedCornerShape(20.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            "Ajoutez des contacts dans Réglages pour les retrouver ici.",
+                            color = MutedText,
+                            modifier = Modifier.padding(20.dp),
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            }
+            items(contacts, key = { it.id }) { contact ->
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = !recording) { onChooseContact(contact) },
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    shape = RoundedCornerShape(24.dp),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                 ) {
-                    Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(23.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("NON", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    Column {
+                        ContactPhotoView(
+                            photoPath = contact.photoPath,
+                            initial = contact.displayName.take(1).uppercase(),
+                            modifier = Modifier.fillMaxWidth().height(210.dp),
+                            initialSize = 58
+                        )
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 15.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Text(contact.displayName, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = DarkText)
+                            Text(contact.phoneNumber, fontSize = 15.sp, color = MutedText)
+                            Text("Toucher pour sélectionner", fontSize = 12.sp, color = BrandBlue, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        } else {
+            item {
+                Text(
+                    "Confirmer l'appel",
+                    fontSize = 25.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = DarkText,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    shape = RoundedCornerShape(28.dp),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 5.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        ContactPhotoView(
+                            photoPath = matchedContact.photoPath,
+                            initial = matchedContact.displayName.take(1).uppercase(),
+                            modifier = Modifier.fillMaxWidth().height(250.dp),
+                            initialSize = 68
+                        )
+                        Text(
+                            matchedContact.displayName,
+                            fontSize = 27.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center,
+                            color = DarkText
+                        )
+                        Text(matchedContact.phoneNumber, fontSize = 15.sp, color = MutedText)
+                        Button(
+                            onClick = { onPlayContactName(matchedContact) },
+                            modifier = Modifier.fillMaxWidth().height(54.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = PaleBlue,
+                                contentColor = BrandBlue
+                            ),
+                            shape = RoundedCornerShape(16.dp)
+                        ) {
+                            Icon(Icons.Default.VolumeUp, contentDescription = null, modifier = Modifier.size(22.dp))
+                            Spacer(Modifier.width(9.dp))
+                            Text("Écouter le nom", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                        }
+                    }
+                }
+            }
+            item {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Button(
+                        onClick = onYes,
+                        modifier = Modifier.weight(1f).height(66.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = RecordingGreen),
+                        shape = RoundedCornerShape(20.dp)
+                    ) {
+                        Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(23.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("OUI", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    }
+                    Button(
+                        onClick = onNo,
+                        modifier = Modifier.weight(1f).height(66.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = DangerRed),
+                        shape = RoundedCornerShape(20.dp)
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(23.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("NON", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    }
                 }
             }
         }
-        Spacer(Modifier.weight(1f))
+
         if (status.isNotBlank() && status != "Prête") {
+            item {
+                Text(
+                    status,
+                    fontSize = 14.sp,
+                    color = if (recording) RecordingGreen else MutedText,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
+                )
+            }
+        }
+        item { Spacer(Modifier.height(18.dp)) }
+    }
+}
+
+@Composable
+private fun ContactPhotoView(
+    photoPath: String?,
+    initial: String,
+    modifier: Modifier = Modifier,
+    initialSize: Int = 40
+) {
+    val bitmap = androidx.compose.runtime.remember(photoPath) { loadContactBitmap(photoPath) }
+    Box(
+        modifier = modifier
+            .background(PaleBlue, RoundedCornerShape(20.dp)),
+        contentAlignment = Alignment.Center
+    ) {
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = "Photo de $initial",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
             Text(
-                status,
-                fontSize = 14.sp,
-                color = if (recording) RecordingGreen else MutedText,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
+                initial.ifBlank { "?" },
+                color = BrandBlue,
+                fontSize = initialSize.sp,
+                fontWeight = FontWeight.Bold
             )
         }
+    }
+}
+
+private fun loadContactBitmap(path: String?): Bitmap? {
+    if (path.isNullOrBlank()) return null
+    return try {
+        val source = File(path)
+        if (!source.isFile) return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(source.absolutePath, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sampleSize = 1
+        while (maxOf(bounds.outWidth / sampleSize, bounds.outHeight / sampleSize) > 1100) {
+            sampleSize *= 2
+        }
+        BitmapFactory.decodeFile(
+            source.absolutePath,
+            BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+        )
+    } catch (_: Exception) {
+        null
     }
 }
 
@@ -662,6 +868,8 @@ private fun SetupScreen(
     onBack: () -> Unit,
     onPlaySample: (String) -> Unit,
     onAddContact: (String, String) -> Unit,
+    onChoosePhoto: (String) -> Unit,
+    onRemovePhoto: (String) -> Unit,
     onSelectContact: (String) -> Unit,
     onDeleteContact: (String) -> Unit,
     onDeleteContactSample: (String, String) -> Unit,
@@ -800,6 +1008,15 @@ private fun SetupScreen(
             ) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        if (contact.photoPath != null) {
+                            ContactPhotoView(
+                                photoPath = contact.photoPath,
+                                initial = contact.displayName.take(1).uppercase(),
+                                modifier = Modifier.size(78.dp),
+                                initialSize = 28
+                            )
+                            Spacer(Modifier.width(12.dp))
+                        }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(contact.displayName, fontSize = 19.sp, fontWeight = FontWeight.Bold, color = DarkText)
                             Text(contact.phoneNumber, fontSize = 13.sp, color = MutedText)
@@ -818,6 +1035,26 @@ private fun SetupScreen(
                         }
                         IconButton(onClick = { contactToDelete = contact }, enabled = !recording) {
                             Icon(Icons.Default.Delete, contentDescription = "Supprimer ${contact.displayName}", tint = DangerRed)
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(
+                            onClick = { onChoosePhoto(contact.id) },
+                            modifier = Modifier.weight(1f).height(48.dp),
+                            enabled = !recording,
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Icon(Icons.Default.AddAPhoto, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(7.dp))
+                            Text(if (contact.photoPath == null) "Ajouter une photo" else "Changer la photo")
+                        }
+                        if (contact.photoPath != null) {
+                            IconButton(onClick = { onRemovePhoto(contact.id) }, enabled = !recording) {
+                                Icon(Icons.Default.Delete, contentDescription = "Retirer la photo", tint = DangerRed)
+                            }
                         }
                     }
                     Row(
