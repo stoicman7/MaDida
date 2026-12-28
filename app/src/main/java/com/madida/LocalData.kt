@@ -19,7 +19,8 @@ internal data class FamilyContact(
     val phoneNumber: String,
     val aliases: List<String> = emptyList(),
     val samplePaths: List<String> = emptyList(),
-    val announcementPath: String? = null
+    val announcementPath: String? = null,
+    val photoPath: String? = null
 )
 
 internal class FamilyStore(context: android.content.Context) {
