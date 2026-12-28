@@ -7,8 +7,6 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.media.AudioManager
-import android.net.Uri
 import android.graphics.BitmapFactory
 import android.os.Build
 import android.telecom.Call
@@ -196,6 +194,27 @@ class MaDidaInCallService : InCallService() {
     }
 }
 
+private fun loadNotificationPhoto(path: String): android.graphics.Bitmap? {
+    return try {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sampleSize = 1
+        while (maxOf(bounds.outWidth / sampleSize, bounds.outHeight / sampleSize) > 512) {
+            sampleSize *= 2
+        }
+        BitmapFactory.decodeFile(
+            path,
+            BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+            }
+        )
+    } catch (_: Exception) {
+        null
+    }
+}
+
 internal object CallNotificationController {
     private const val CHANNEL_ID = "madida_incoming_calls"
     private const val NOTIFICATION_ID = 6401
@@ -245,7 +264,7 @@ internal object CallNotificationController {
         val photoPath = state?.photoPath
         if (!photoPath.isNullOrBlank()) {
             try {
-                BitmapFactory.decodeFile(photoPath)?.let { builder.setLargeIcon(it) }
+                loadNotificationPhoto(photoPath)?.let { builder.setLargeIcon(it) }
             } catch (_: Exception) { }
         }
 
