@@ -429,6 +429,28 @@ class MainActivity : ComponentActivity() {
         status = "Contact ajouté."
     }
 
+    /**
+     * Recognition can run as long as at least one contact has three usable
+     * saved examples. Other contacts may be enrolled later without blocking
+     * callers who are already configured.
+     */
+    private fun hasAtLeastOneEnrolledContact(): Boolean {
+        return contacts.any { contact ->
+            contact.samplePaths
+                .asSequence()
+                .filter { it.isNotBlank() }
+                .distinct()
+                .count { path ->
+                    try {
+                        val sample = File(path)
+                        sample.isFile && sample.length() >= 1000L
+                    } catch (_: Exception) {
+                        false
+                    }
+                } >= 3
+        }
+    }
+
     private fun startRecording(task: RecordingTask) {
         if (isRecording) return
         if (task == RecordingTask.CALL_NAME) retryNeeded = false
@@ -439,8 +461,8 @@ class MainActivity : ComponentActivity() {
                 screen = AppScreen.SETUP
                 return
             }
-            if (contacts.any { it.samplePaths.size < 3 }) {
-                status = "Enregistrez au moins trois prononciations par contact."
+            if (!hasAtLeastOneEnrolledContact()) {
+                status = "Enregistrez trois prononciations pour au moins un contact."
                 screen = AppScreen.SETUP
                 return
             }
@@ -544,6 +566,11 @@ class MainActivity : ComponentActivity() {
                     LocalVoiceMatcher.identify(file, contacts)
                 }
                 val contact = decision.contact
+                if (decision.status == "need_calibration") {
+                    // All saved examples may have become unavailable or invalid.
+                    // Only return to setup when no usable contact remains.
+                    screen = AppScreen.SETUP
+                }
                 if (decision.status == "match" && contact != null) {
                     retryNeeded = false
                     matchedContact = contact
