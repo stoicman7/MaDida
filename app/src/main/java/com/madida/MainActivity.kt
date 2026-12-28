@@ -742,8 +742,9 @@ private fun HomeScreen(
                     ContactPhotoView(
                         photoPath = contact.photoPath,
                         initial = contact.displayName.take(1).uppercase(),
-                        modifier = Modifier.fillMaxWidth().height(250.dp),
-                        initialSize = 58
+                        modifier = Modifier.fillMaxWidth().height(300.dp),
+                        initialSize = 58,
+                        contentScale = ContentScale.Fit
                     )
                 }
             }
@@ -763,8 +764,9 @@ private fun HomeScreen(
                         ContactPhotoView(
                             photoPath = matchedContact.photoPath,
                             initial = matchedContact.displayName.take(1).uppercase(),
-                            modifier = Modifier.fillMaxWidth().height(280.dp),
-                            initialSize = 68
+                            modifier = Modifier.fillMaxWidth().height(320.dp),
+                            initialSize = 68,
+                            contentScale = ContentScale.Fit
                         )
                         Button(
                             onClick = { onPlayContactName(matchedContact) },
@@ -811,7 +813,8 @@ private fun ContactPhotoView(
     photoPath: String?,
     initial: String,
     modifier: Modifier = Modifier,
-    initialSize: Int = 40
+    initialSize: Int = 40,
+    contentScale: ContentScale = ContentScale.Crop
 ) {
     val bitmap = androidx.compose.runtime.remember(photoPath) { loadContactBitmap(photoPath) }
     Box(
@@ -823,7 +826,7 @@ private fun ContactPhotoView(
             Image(
                 bitmap = bitmap.asImageBitmap(),
                 contentDescription = "Photo de $initial",
-                contentScale = ContentScale.Crop,
+                contentScale = contentScale,
                 modifier = Modifier.fillMaxSize()
             )
         } else {
